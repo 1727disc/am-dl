@@ -150,3 +150,45 @@ func (r *Runner) saveMotionPreviewFrame(dir, variant, template string, width, he
 	fmt.Println(label + " motion preview frame saved")
 	return nil
 }
+
+// saveTallCover downloads a static editorial image at its reported dimensions.
+func (r *Runner) saveTallCover(dir, name, template string, width, height int) error {
+	path := filepath.Join(dir, name)
+	if !r.wantsRefresh("Covers") {
+		if exists, err := fileExists(path); err != nil {
+			return err
+		} else if exists {
+			return nil
+		}
+	}
+	size := r.Config.Metadata.Artwork.Size
+	if width > 0 && height > 0 {
+		size = fmt.Sprintf("%dx%d", width, height)
+	}
+	imageURL, err := artistLogoImageURL(template, size)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dir, ".tall-cover-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(tmp.Name())
+	if err = r.getCover(imageURL, tmp); err == nil {
+		_, err = tmp.Seek(0, 0)
+	}
+	if err == nil {
+		_, err = png.DecodeConfig(tmp)
+	}
+	if closeErr := tmp.Close(); err == nil {
+		err = closeErr
+	}
+	if err != nil {
+		return err
+	}
+	changed, err := updateAssetFromTemp(tmp.Name(), path)
+	if err == nil && changed {
+		fmt.Println("Tall cover saved")
+	}
+	return err
+}

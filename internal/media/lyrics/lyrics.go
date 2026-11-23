@@ -3,6 +3,7 @@ package lyrics
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -22,6 +23,17 @@ func Get(songId, lrcType, language, lrcFormat, liteServer, lrcExtra string) (str
 		return "", err
 	}
 
+	if lrcType == "plain" {
+		if lrcFormat == "ttml" {
+			return plainTTML(ttml)
+		}
+		text, err := TtmlToLrc(ttml, lrcExtra)
+		if err != nil {
+			return "", err
+		}
+		return plainTimeTags.ReplaceAllString(text, ""), nil
+	}
+
 	if lrcFormat == "ttml" {
 		return ttml, nil
 	}
@@ -35,7 +47,7 @@ func Get(songId, lrcType, language, lrcFormat, liteServer, lrcExtra string) (str
 }
 
 func getSongLyrics(songId string, liteServer string, lrcType string, language string) (string, error) {
-	lyrics, err := wrapper.GetLyrics(liteServer, songId, language, lrcType != "lyrics")
+	lyrics, err := wrapper.GetLyrics(liteServer, songId, language, lrcType == "syllable-lyrics")
 	if err != nil {
 		if errors.Is(err, wrapper.ErrLyricsNotFound) {
 			return "", err
@@ -136,7 +148,7 @@ func conventSyllableTTMLToLRC(ttml string, lyricsExtra string) (string, error) {
 func convertUnTimedLines(root *etree.Element) string {
 	var lines []string
 	for paragraph := range root.FindElementsSeq("//p") {
-		if line := strings.TrimSpace(paragraph.Text()); line != "" {
+		if line := strings.TrimSpace(extractElementText(paragraph)); line != "" {
 			lines = append(lines, line)
 		}
 	}
@@ -449,4 +461,29 @@ func extractElementText(element *etree.Element) string {
 		}
 	}
 	return strings.Join(parts, "")
+}
+
+var plainTimeTags = regexp.MustCompile(`\[\d+:\d{2}(?:\.\d+)?\]|<\d+:\d{2}(?:\.\d+)?>`)
+
+func plainTTML(input string) (string, error) {
+	doc, err := parseTTML(input)
+	if err != nil {
+		return "", err
+	}
+	root := doc.Root()
+	if root == nil {
+		return "", errors.New("TTML has no root element")
+	}
+	root.CreateAttr("itunes:timing", "None")
+	var strip func(*etree.Element)
+	strip = func(element *etree.Element) {
+		for _, name := range []string{"begin", "end", "dur"} {
+			element.RemoveAttr(name)
+		}
+		for _, child := range element.ChildElements() {
+			strip(child)
+		}
+	}
+	strip(root)
+	return doc.WriteToString()
 }

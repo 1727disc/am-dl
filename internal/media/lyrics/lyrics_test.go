@@ -427,3 +427,34 @@ func TestGetLyricsNotFound(t *testing.T) {
 		t.Fatalf("unexpected error string: %v", err)
 	}
 }
+
+func TestPlainLyricsFormats(t *testing.T) {
+	const input = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line"><body><div begin="0s"><p begin="1s" end="2s">Hello <span begin="1s" dur="1s">world</span></p></div></body></tt>`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("syllable") != "0" {
+			t.Errorf("plain must request standard lyrics")
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"lyrics": input}})
+	}))
+	defer server.Close()
+	lrc, err := Get("123", "plain", "en-US", "lrc", server.URL, "")
+	if err != nil || lrc != "Hello world" {
+		t.Fatalf("plain LRC = %q, %v", lrc, err)
+	}
+	ttml, err := Get("123", "plain", "en-US", "ttml", server.URL, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []string{"begin=", "end=", "dur="} {
+		if strings.Contains(ttml, bad) {
+			t.Errorf("unexpected timing attribute %s", bad)
+		}
+	}
+	if !strings.Contains(ttml, `itunes:timing="None"`) || !strings.Contains(ttml, "world") {
+		t.Fatalf("unexpected plain TTML: %s", ttml)
+	}
+	text, err := TtmlToLrc(ttml, "")
+	if err != nil || text != "Hello world" {
+		t.Fatalf("untimed conversion = %q, %v", text, err)
+	}
+}

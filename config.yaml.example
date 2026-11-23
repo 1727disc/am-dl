@@ -33,9 +33,10 @@ media:
 paths:
   symlinking: false                       # Experimental: share artwork, TTML, and information through symbolic links
   versioning: false                       # Experimental: timestamp duplicate album downloads
+  label-folders: false                    # Experimental: save label data under Label/<label>
   master: "AM-Master"                     # Shared assets folder when symlinking is enabled
   alac: "AM-Lossless"                     # Save folder for ALAC (Lossless / Hi-Res) downloads
-  atmos: "AM-Atmos"                       # Save folder for Dolby Atmos (Spatial Audio) downloads
+  surround: "AM-Surround"                 # Root folder for Atmos, Dolby Audio, Binaural, and Downmix
   aac: "AM-AAC"                           # Save folder for AAC downloads
   mv: "AM-MV"                             # Save folder for Music Videos
 
@@ -61,14 +62,15 @@ paths:
 # ------------------------------------------------------------------------------
 metadata:
   extras:
-    save-release-extras: false             # Save album/playlist information and available preview frames in release-extra, and embed song credits
-    save-artist-extras: false             # Save available artist logo, biography, static animated frames (if animated is enabled), and key color in artist-extra
-    orientation-motion-previews: true    # Save square and tall release preview frames in addition to video previews
+    save-release-extras: false            # Save release information and available preview frames in release-extra, and embed song credits
+    save-artist-extras: false             # Save artist logo, biography, static animated frames (if animated is enabled), and key color in artist-extra
+    save-label-extras: false              # Save label image and about text
+    orientation-motion-previews: true     # Save square and tall release preview frames in addition to video previews
 
   lyrics:
     save-file: false                      # Save .lrc or .ttml file to disk
     embed: true                           # Embed lyrics directly into audio container tags
-    type: "lyrics"                        # Lyrics type: "lyrics" (standard line-by-line) or "syllable-lyrics" (word-by-word)
+    type: "lyrics"                        # Lyrics type: "lyrics" (standard line-by-line) "syllable-lyrics" (word-by-word), or "plain" (untimed)
     format: "lrc"                         # Lyrics file format: "lrc" or "ttml"
     extra: ""                             # Additional lyric options: "translation" or "pronunciation" (when available)
 
@@ -76,9 +78,10 @@ metadata:
     embed: true                           # Embed cover artwork into downloaded audio files
     size: "5000x5000"                     # Cover image resolution: "5000x5000", "3000x3000", "1400x1400", etc.
     format: "jpg"                         # Image format: "jpg", "png", or "original"
+    save-tall-cover: false                # Saves additional tall artwork for supported releases
     save-artist: false                    # Save artist banner/avatar cover image to artist folder
     save-artist-animated: false           # Save available artist motion videos in artist-extra (requires ffmpeg)
-    save-release-animated: false            # Save album, playlist, and station motion artwork as video (requires ffmpeg)
+    save-release-animated: false          # Save album, playlist, and station motion artwork as video (requires ffmpeg)
     emby-animated: false                  # Save animated artwork formatted for Emby/Jellyfin (requires ffmpeg)
     dl-for-playlist: false                # Embed each song's album cover instead of the playlist cover
 

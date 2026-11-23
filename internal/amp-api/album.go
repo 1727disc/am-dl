@@ -35,7 +35,7 @@ func GetAlbumResp(storefront string, id string, language string, token string) (
 	//query.Set("fields[artists]", "name,artwork")
 	//query.Set("fields[albums:albums]", "artistName,artwork,name,releaseDate,url")
 	//query.Set("fields[record-labels]", "name")
-	query.Set("extend", "editorialVideo,extendedAssetUrls,editorialNotes,plainEditorialNotes")
+	query.Set("extend", "editorialArtwork,editorialVideo,extendedAssetUrls,editorialNotes,plainEditorialNotes")
 	query.Set("l", language)
 	req.URL.RawQuery = query.Encode()
 	do, err := download.Client.Do(req)
@@ -123,7 +123,7 @@ func GetAlbumRespByHref(href string, language string, token string) (*AlbumResp,
 	//query.Set("fields[artists]", "name,artwork")
 	//query.Set("fields[albums:albums]", "artistName,artwork,name,releaseDate,url")
 	//query.Set("fields[record-labels]", "name")
-	query.Set("extend", "editorialVideo,extendedAssetUrls,editorialNotes,plainEditorialNotes")
+	query.Set("extend", "editorialArtwork,editorialVideo,extendedAssetUrls,editorialNotes,plainEditorialNotes")
 	query.Set("l", language)
 	req.URL.RawQuery = query.Encode()
 	do, err := download.Client.Do(req)
@@ -227,7 +227,19 @@ type AlbumRespData struct {
 			ID   string `json:"id"`
 			Kind string `json:"kind"`
 		} `json:"playParams"`
-		IsCompilation  bool `json:"isCompilation"`
+		IsCompilation    bool `json:"isCompilation"`
+		EditorialArtwork struct {
+			StaticDetailTall struct {
+				URL    string `json:"url"`
+				Width  int    `json:"width"`
+				Height int    `json:"height"`
+			} `json:"staticDetailTall"`
+			SuperHeroTall struct {
+				URL    string `json:"url"`
+				Width  int    `json:"width"`
+				Height int    `json:"height"`
+			} `json:"superHeroTall"`
+		} `json:"editorialArtwork"`
 		EditorialVideo struct {
 			MotionWide struct {
 				PreviewFrame struct {

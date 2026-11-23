@@ -30,7 +30,7 @@ func Default() Config {
 			Versioning:     false,
 			Master:         "AM-Master",
 			Alac:           "AM-Lossless",
-			Atmos:          "AM-Atmos",
+			Surround:       "AM-Surround",
 			Aac:            "AM-AAC",
 			MV:             "AM-MV",
 			AlbumFolder:    "{AlbumName}",

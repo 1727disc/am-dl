@@ -17,7 +17,7 @@ type SearchResultItem struct {
 
 func parseSearchInput(first string, rest []string) (string, []string) {
 	switch first {
-	case "song", "album", "artist", "video":
+	case "song", "album", "artist", "video", "label":
 		return first, rest
 	default:
 		query := make([]string, 0, len(rest)+1)
@@ -59,6 +59,8 @@ func topSearchItem(result ampapi.WebSearchResult, storefront string) (SearchResu
 			year = a.ReleaseDate[:4]
 		}
 		detail = fmt.Sprintf("%s (%s, %d tracks)", a.ArtistName, year, a.TrackCount)
+	case "record-labels":
+		item.Type = "Label"
 	case "artists":
 		item.Type = "Artist"
 		detail = strings.Join(a.GenreNames, ", ")
@@ -108,6 +110,9 @@ func (r *Runner) handleTopSearch(queryParts []string, token string) (string, err
 		return "", nil
 	}
 	selected := items[selectedIndex]
+	if selected.Type == "Label" {
+		return r.browseLabel(selected, token)
+	}
 	quality, err := r.promptForQuality(selected, token)
 	if err != nil {
 		return "", fmt.Errorf("could not process quality selection: %w", err)
@@ -133,12 +138,20 @@ type QualityOption struct {
 
 func (r *Runner) setDlFlags(quality string) {
 	r.Flags.Atmos = false
+	r.Flags.DolbyAudio = false
 	r.Flags.AAC = false
 
 	switch quality {
 	case "atmos":
 		r.Flags.Atmos = true
 		fmt.Println("Quality set to: Dolby Atmos")
+	case "dolby-audio":
+		r.Flags.Atmos, r.Flags.DolbyAudio = true, true
+		fmt.Println("Quality set to: Dolby Audio")
+	case "binaural", "downmix":
+		r.Flags.AAC = true
+		r.Config.Media.AacType = "aac-" + quality
+		fmt.Println("Quality set to: " + quality)
 	case "aac":
 		r.Flags.AAC = true
 		r.Config.Media.AacType = "aac"
@@ -168,7 +181,7 @@ func (r *Runner) promptForQuality(item SearchResultItem, token string) (string, 
 	qualities := []QualityOption{
 		{ID: "alac", Description: "Lossless (ALAC)"},
 		{ID: "aac", Description: "High-Quality (AAC)"},
-		{ID: "atmos", Description: "Dolby Atmos"},
+		{ID: "surround", Description: "Surround"},
 	}
 	qualityOptions := []string{}
 	for _, q := range qualities {
@@ -188,6 +201,23 @@ func (r *Runner) promptForQuality(item SearchResultItem, token string) (string, 
 		return "", nil
 	}
 
+	if qualities[selectedIndex].ID == "surround" {
+		options := []QualityOption{
+			{ID: "atmos", Description: "Dolby Atmos"},
+			{ID: "dolby-audio", Description: "Dolby Audio"},
+			{ID: "binaural", Description: "Binaural (2ch AAC)"},
+			{ID: "downmix", Description: "Downmix (2ch AAC)"},
+		}
+		labels := make([]string, len(options))
+		for i, option := range options {
+			labels[i] = option.Description
+		}
+		var choice int
+		if err := survey.AskOne(&survey.Select{Message: "Select a surround format:", Options: labels, PageSize: len(labels)}, &choice); err != nil {
+			return "", nil
+		}
+		return options[choice].ID, nil
+	}
 	return qualities[selectedIndex].ID, nil
 }
 
@@ -198,9 +228,9 @@ func (r *Runner) handleSearch(searchType string, queryParts []string, token stri
 		return r.handleTopSearch(queryParts, token)
 	}
 	query := strings.Join(queryParts, " ")
-	validTypes := map[string]bool{"album": true, "song": true, "artist": true, "video": true}
+	validTypes := map[string]bool{"album": true, "song": true, "artist": true, "video": true, "label": true}
 	if !validTypes[searchType] {
-		return "", fmt.Errorf("invalid search type: %s. Use 'album', 'song', 'artist', or 'video'", searchType)
+		return "", fmt.Errorf("invalid search type: %s. Use 'album', 'song', 'artist', 'video', or 'label'", searchType)
 	}
 
 	fmt.Printf("Searching for %ss: \"%s\" in storefront \"%s\"\n", searchType, query, r.Config.General.Storefront)
@@ -279,6 +309,9 @@ func (r *Runner) handleSearch(searchType string, queryParts []string, token stri
 		}
 
 		selectedItem := items[itemIndex]
+		if selectedItem.Type == "Label" {
+			return r.browseLabel(selectedItem, token)
+		}
 
 		quality, err := r.promptForQuality(selectedItem, token)
 		if err != nil {
@@ -300,3 +333,68 @@ func (r *Runner) handleSearch(searchType string, queryParts []string, token stri
 // END: New functions for search functionality
 
 // CONVERSION FEATURE: Determine if source codec is lossy (rough heuristic by extension/codec name).
+
+func (r *Runner) browseLabel(label SearchResultItem, token string) (string, error) {
+	views := []string{"Top Releases", "Latest Releases"}
+	var selected int
+	if err := survey.AskOne(&survey.Select{Message: "Browse " + label.Name + ":", Options: views}, &selected); err != nil {
+		return "", nil
+	}
+	view := []string{"top-releases", "latest-releases"}[selected]
+	const limit = 20
+	offset := 0
+	for {
+		results, next, err := ampapi.LabelReleases(r.Config.General.Storefront, label.ID, view, r.Config.General.Language, token, r.Config.General.MediaUserToken, limit, offset)
+		if err != nil {
+			return "", err
+		}
+		items := make([]SearchResultItem, 0, len(results))
+		labels := []string{}
+		if offset > 0 {
+			labels = append(labels, "Previous Page")
+		}
+		for _, result := range results {
+			item, label, ok := topSearchItem(result, r.Config.General.Storefront)
+			if ok && item.Type == "Album" {
+				items = append(items, item)
+				labels = append(labels, label)
+			}
+		}
+		if next {
+			labels = append(labels, "Next Page")
+		}
+		if len(labels) == 0 {
+			fmt.Println("No releases found.")
+			return "", nil
+		}
+		var choice int
+		if err := survey.AskOne(&survey.Select{Message: views[selected] + ":", Options: labels, PageSize: 15}, &choice); err != nil {
+			return "", nil
+		}
+		if offset > 0 && choice == 0 {
+			offset -= limit
+			continue
+		}
+		idx := choice
+		if offset > 0 {
+			idx--
+		}
+		if next && idx == len(items) {
+			offset += limit
+			continue
+		}
+		if idx < 0 || idx >= len(items) {
+			return "", fmt.Errorf("invalid release selection")
+		}
+		item := items[idx]
+		quality, err := r.promptForQuality(item, token)
+		if err != nil || quality == "" {
+			return "", err
+		}
+		if quality != "default" {
+			r.setDlFlags(quality)
+		}
+		r.selectedLabel = &label
+		return item.URL, nil
+	}
+}

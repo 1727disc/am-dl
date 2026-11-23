@@ -26,8 +26,9 @@ func Main() {
 		search_type string
 	)
 	pflag.StringVarP(&configFile, "config", "c", "", "Path to custom config file (default: config.yaml)")
-	pflag.StringVar(&search_type, "search", "", "Search top results, or specify 'album', 'song', 'artist', or 'video' followed by a query.")
+	pflag.StringVar(&search_type, "search", "", "Search top results, or specify 'album', 'song', 'artist', 'video', or 'label' followed by a query.")
 	pflag.BoolVar(&r.Flags.Atmos, "atmos", false, "Enable atmos download mode")
+	pflag.BoolVar(&r.Flags.DolbyAudio, "dolby-audio", false, "Download Dolby Audio (AC-3)")
 	pflag.BoolVar(&r.Flags.AAC, "aac", false, "Enable adm-aac download mode")
 	pflag.BoolVar(&r.Flags.Select, "select", false, "Enable selective download")
 	pflag.BoolVar(&r.Flags.ArtistSelect, "all-album", false, "Download all artist albums")
@@ -54,12 +55,15 @@ func Main() {
 	pflag.Usage = func() {
 		prog := progName()
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] [url1 url2 ...]\n", prog)
-		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video] <query>\n", prog)
+		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video|label] <query>\n", prog)
 		fmt.Println("\nOptions:")
 		pflag.PrintDefaults()
 	}
 
 	pflag.Parse()
+	if r.Flags.DolbyAudio {
+		r.Flags.Atmos = true
+	}
 
 	if r.Flags.Version {
 		fmt.Println(version.Info())
@@ -261,7 +265,7 @@ func Main() {
 				continue
 			}
 			if strings.Contains(urlRaw, "/song/") {
-				fmt.Printf("Song->")
+				fmt.Println("Song")
 				storefront, songId := checkUrl(urlRaw, "song")
 				if storefront == "" || songId == "" {
 					fmt.Println("Invalid song URL format.")

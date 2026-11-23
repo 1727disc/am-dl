@@ -48,6 +48,8 @@ func SearchWeb(storefront, term, scope, language, token string, limit, offset in
 		group, types = "artist", "artists"
 	case "video":
 		group, types = "music_video", "music-videos"
+	case "label":
+		group, types = "record_label", "record-labels"
 	default:
 		return nil, false, fmt.Errorf("invalid search type: %s", scope)
 	}
@@ -106,7 +108,7 @@ func SearchWeb(storefront, term, scope, language, token string, limit, offset in
 	page := payload.Results[group]
 	items := make([]WebSearchResult, 0, len(page.Data))
 	for _, ref := range page.Data {
-		if ref.Type != "songs" && ref.Type != "albums" && ref.Type != "artists" && ref.Type != "music-videos" {
+		if ref.Type != "songs" && ref.Type != "albums" && ref.Type != "artists" && ref.Type != "music-videos" && ref.Type != "record-labels" {
 			continue
 		}
 		item, ok := payload.Resources[ref.Type][ref.ID]
@@ -122,4 +124,70 @@ func SearchWeb(storefront, term, scope, language, token string, limit, offset in
 		items = append(items, item)
 	}
 	return items, page.Next != "", nil
+}
+
+// LabelReleases returns one ordered page from a label's web catalog view.
+func LabelReleases(storefront, labelID, view, language, token, mediaUserToken string, limit, offset int) ([]WebSearchResult, bool, error) {
+	if view != "top-releases" && view != "latest-releases" {
+		return nil, false, fmt.Errorf("invalid label view: %s", view)
+	}
+	if storefront == "" || labelID == "" {
+		return nil, false, fmt.Errorf("missing storefront or label ID")
+	}
+	u := fmt.Sprintf("https://amp-api.music.apple.com/v1/catalog/%s/record-labels/%s/view/%s", url.PathEscape(storefront), url.PathEscape(labelID), view)
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	if err != nil {
+		return nil, false, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("Origin", "https://music.apple.com")
+	req.Header.Set("User-Agent", "Mozilla/5.0")
+	if mediaUserToken != "" {
+		req.Header.Set("media-user-token", mediaUserToken)
+	}
+	q := url.Values{"art[url]": {"f"}, "extend": {"artistUrl"}, "format[resources]": {"map"}, "include[songs]": {"artists,composers"}, "platform": {"web"}, "limit": {strconv.Itoa(limit)}}
+	if language != "" {
+		q.Set("l", language)
+	}
+	if offset > 0 {
+		q.Set("offset", strconv.Itoa(offset))
+	}
+	req.URL.RawQuery = q.Encode()
+	resp, err := download.Client.Do(req)
+	if err != nil {
+		return nil, false, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, false, fmt.Errorf("label releases request failed: %s", resp.Status)
+	}
+	var payload struct {
+		Next string `json:"next"`
+		Data []struct {
+			ID   string `json:"id"`
+			Type string `json:"type"`
+		} `json:"data"`
+		Resources map[string]map[string]WebSearchResult `json:"resources"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
+		return nil, false, err
+	}
+	items := make([]WebSearchResult, 0, len(payload.Data))
+	for _, ref := range payload.Data {
+		if ref.Type != "albums" {
+			continue
+		}
+		item, ok := payload.Resources[ref.Type][ref.ID]
+		if !ok {
+			continue
+		}
+		if item.ID == "" {
+			item.ID = ref.ID
+		}
+		if item.Type == "" {
+			item.Type = ref.Type
+		}
+		items = append(items, item)
+	}
+	return items, payload.Next != "", nil
 }

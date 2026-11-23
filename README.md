@@ -202,7 +202,7 @@ chmod +x amdl
 ```yaml
 paths:
   alac: "/sdcard/Music/amdl"
-  atmos: "/sdcard/Music/amdl-atmos"
+  surround: "/sdcard/Music/amdl-surround"
   aac: "/sdcard/Music/amdl-aac"
   mv: "/sdcard/Music/amdl-mv"
 ```
@@ -274,12 +274,14 @@ general:
 # Destination folders. Relative paths are resolved from the working directory.
 paths:
   alac: "AM-Lossless"
-  atmos: "AM-Atmos"
+  surround: "AM-Surround"
   aac: "AM-AAC"
   mv: "AM-MV"
 ```
 
 If wrapper-lite runs on another machine or container, replace `127.0.0.1` with that host's reachable LAN or public address.
+
+Surround downloads use `paths.surround` with subfolders for `Dolby Atmos`, `Dolby Audio`, `Binaural`, and `Downmix`. Use `--atmos` for Atmos, `--dolby-audio` for AC-3, or `--aac --aac-type aac-binaural` / `aac-downmix` for the AAC spatial profiles. The folder reflects the requested mode; an Atmos download may include an AC-3 fallback. Replace the old `paths.atmos` setting with `paths.surround` in existing configurations.
 
 ## Usage
 
@@ -335,7 +337,20 @@ Enter track numbers separated by spaces.
 ./amdl --search song "you move me"
 ./amdl --search artist "taylor swift"
 ./amdl --search video "you move me"
+./amdl --search label "SM Entertainment"
 ```
+Label results let you browse pages of Top Releases or Latest Releases and select an album to download. To save label information in an experimental label folder, enable these settings:
+
+```yaml
+paths:
+  label-folders: true
+metadata:
+  extras:
+    save-label-extras: true
+```
+
+Albums remain in their normal artist folders. Label extras save `image.png` and `about.txt` under `<quality>/Label/<label> [ID]`, or under the artist’s `label-extra/<label> [ID]` when label folders are disabled.
+
 
 Without a type, search shows Apple's top song, album, artist, and music video results together. Specify a type to browse more results of that kind.
 
@@ -396,7 +411,7 @@ metadata:
   lyrics:
     save-file: false                      # Save .lrc or .ttml file to disk
     embed: true                           # Embed lyrics directly into audio container tags
-    type: "lyrics"                        # Lyrics type: "lyrics" (standard line-by-line) or "syllable-lyrics" (word-by-word)
+    type: "lyrics"                        # Lyrics type: "lyrics" (standard line-by-line) "syllable-lyrics" (word-by-word), or "plain" (untimed)
     format: "lrc"                         # Lyrics file format: "lrc" or "ttml"
     extra: ""                             # Additional options: "" (default), "translation", or "pronunciation"
 ```

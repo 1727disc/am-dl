@@ -831,3 +831,90 @@ func TestGetProgName(t *testing.T) {
 		}
 	}
 }
+
+func TestLabelSearchAndReleasePages(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body string
+		switch req.URL.Path {
+		case "/v1/catalog/us/search":
+			if req.URL.Query().Get("types") != "record-labels" {
+				t.Errorf("unexpected types %q", req.URL.Query().Get("types"))
+			}
+			body = `{"results":{"record_label":{"data":[{"id":"123","type":"record-labels"}]}},"resources":{"record-labels":{"123":{"id":"123","type":"record-labels","attributes":{"name":"Label","url":"https://music.apple.com/us/label/label/123"}}}}}`
+		case "/v1/catalog/us/record-labels/123/view/latest-releases":
+			if req.URL.Query().Get("offset") != "20" || req.URL.Query().Get("limit") != "20" {
+				t.Errorf("unexpected pagination: %s", req.URL.RawQuery)
+			}
+			body = `{"next":"/next","data":[{"id":"9","type":"albums"}],"resources":{"albums":{"9":{"id":"9","type":"albums","attributes":{"name":"Album","artistName":"Artist","url":"https://music.apple.com/us/album/album/9"}}}}}`
+		default:
+			t.Errorf("unexpected request: %s", req.URL.Path)
+			body = `{}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	results, _, err := ampapi.SearchWeb("us", "Label", "label", "en-US", "token", 20, 0)
+	if err != nil || len(results) != 1 {
+		t.Fatalf("search: %v, %v", results, err)
+	}
+	item, _, ok := topSearchItem(results[0], "us")
+	if !ok || item.Type != "Label" || item.ID != "123" {
+		t.Fatalf("label: %+v", item)
+	}
+	releases, next, err := ampapi.LabelReleases("us", "123", "latest-releases", "en-US", "token", "", 20, 20)
+	if err != nil || !next || len(releases) != 1 || releases[0].Attributes.Name != "Album" {
+		t.Fatalf("releases: %+v, %v, %v", releases, next, err)
+	}
+}
+
+func TestSaveLabelDetails(t *testing.T) {
+	var img bytes.Buffer
+	if err := png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Host == "amp-api.music.apple.com" {
+			body := `{"data":[{"id":"123"}],"resources":{"record-labels":{"123":{"attributes":{"name":"Label","description":{"standard":"Label biography"},"artwork":{"url":"https://images.example/{w}x{h}bb.{f}","width":1,"height":1}}}}}}`
+			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(img.Bytes())), Request: req}, nil
+	})}
+	dir := t.TempDir()
+	r := NewRunner(config.Default())
+	if err := r.saveLabelDetails(dir, "us", "123", "token", ""); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "about.txt")); err != nil || string(data) != "Label biography\n" {
+		t.Fatalf("about: %q %v", data, err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "image.png")); err != nil || !bytes.Equal(data, img.Bytes()) {
+		t.Fatalf("image: %v", err)
+	}
+}
+
+func TestTallCoverDownload(t *testing.T) {
+	var img bytes.Buffer
+	if err := png.Encode(&img, image.NewRGBA(image.Rect(0, 0, 1, 2))); err != nil {
+		t.Fatal(err)
+	}
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if !strings.Contains(req.URL.Path, "1x2") {
+			t.Errorf("unexpected image path %s", req.URL.Path)
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(img.Bytes())), Request: req}, nil
+	})}
+	dir := t.TempDir()
+	r := NewRunner(config.Default())
+	if err := r.saveTallCover(dir, "cover-tall.png", "https://images.example/{w}x{h}bb.{f}", 1, 2); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "cover-tall.png"))
+	if err != nil || !bytes.Equal(data, img.Bytes()) {
+		t.Fatalf("saved image: %v", err)
+	}
+}

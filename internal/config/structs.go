@@ -44,9 +44,10 @@ type MVConfig struct {
 type PathsConfig struct {
 	Symlinking     bool   `koanf:"symlinking"`
 	Versioning     bool   `koanf:"versioning"`
+	LabelFolders   bool   `koanf:"label-folders"`
 	Master         string `koanf:"master"`
 	Alac           string `koanf:"alac"`
-	Atmos          string `koanf:"atmos"`
+	Surround       string `koanf:"surround"`
 	Aac            string `koanf:"aac"`
 	MV             string `koanf:"mv"`
 	AlbumFolder    string `koanf:"album-folder"`
@@ -70,6 +71,7 @@ type MetadataConfig struct {
 type ExtrasConfig struct {
 	SaveReleaseExtras         bool `koanf:"save-release-extras"`
 	SaveArtistExtras          bool `koanf:"save-artist-extras"`
+	SaveLabelExtras           bool `koanf:"save-label-extras"`
 	OrientationMotionPreviews bool `koanf:"orientation-motion-previews"`
 }
 
@@ -88,6 +90,7 @@ type ArtworkConfig struct {
 	Size                string `koanf:"size"`
 	Format              string `koanf:"format"`
 	SaveArtist          bool   `koanf:"save-artist"`
+	SaveTallCover       bool   `koanf:"save-tall-cover"`
 	SaveArtistAnimated  bool   `koanf:"save-artist-animated"`
 	SaveReleaseAnimated bool   `koanf:"save-release-animated"`
 	EmbyAnimated        bool   `koanf:"emby-animated"`

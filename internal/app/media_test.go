@@ -189,3 +189,47 @@ func TestAlbumVersioningKeepsExistingAndRetriesSameFolder(t *testing.T) {
 		t.Fatalf("unversioned = %q, %v", plain, err)
 	}
 }
+
+func TestSurroundOutputRoots(t *testing.T) {
+	cfg := config.Default()
+	cfg.Paths.Surround = "Surround"
+	for _, tc := range []struct {
+		name              string
+		atmos, dolby, aac bool
+		profile, want     string
+	}{
+		{"atmos", true, false, false, "", "Dolby Atmos"},
+		{"dolby audio", true, true, false, "", "Dolby Audio"},
+		{"binaural", false, false, true, "aac-binaural", "Binaural"},
+		{"downmix", false, false, true, "aac-downmix", "Downmix"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := NewRunner(cfg)
+			r.Flags.Atmos, r.Flags.DolbyAudio, r.Flags.AAC = tc.atmos, tc.dolby, tc.aac
+			r.Config.Media.AacType = tc.profile
+			if got := r.audioOutputRoot(); got != filepath.Join("Surround", tc.want) {
+				t.Fatalf("got %q", got)
+			}
+		})
+	}
+}
+
+func TestSearchSurroundFormatFlags(t *testing.T) {
+	for _, tc := range []struct {
+		id                string
+		atmos, dolby, aac bool
+		profile           string
+	}{
+		{"atmos", true, false, false, ""}, {"dolby-audio", true, true, false, ""},
+		{"binaural", false, false, true, "aac-binaural"}, {"downmix", false, false, true, "aac-downmix"},
+	} {
+		t.Run(tc.id, func(t *testing.T) {
+			r := NewRunner(config.Default())
+			r.Flags.DolbyAudio = true
+			r.setDlFlags(tc.id)
+			if r.Flags.Atmos != tc.atmos || r.Flags.DolbyAudio != tc.dolby || r.Flags.AAC != tc.aac || (tc.profile != "" && r.Config.Media.AacType != tc.profile) {
+				t.Fatalf("unexpected selection: %+v, profile %q", r.Flags, r.Config.Media.AacType)
+			}
+		})
+	}
+}

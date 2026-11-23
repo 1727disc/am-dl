@@ -3,6 +3,7 @@ package app
 import (
 	"amdl/internal/config"
 	"os"
+	"path/filepath"
 	"regexp"
 )
 
@@ -12,6 +13,7 @@ var (
 
 type Flags struct {
 	Atmos          bool
+	DolbyAudio     bool
 	AAC            bool
 	Select         bool
 	ArtistSelect   bool
@@ -45,6 +47,7 @@ type Runner struct {
 	artistInfoAttempts   map[artistVideoAttempt]bool
 	refreshSelection     map[string]bool
 	albumVersionDirs     map[string]string
+	selectedLabel        *SearchResultItem
 }
 
 type artistVideoAttempt struct {
@@ -101,4 +104,23 @@ func (r *Runner) wantsRefresh(category string) bool {
 
 func (r *Runner) downloadCategory(category string) bool {
 	return !r.Flags.Refresh || r.wantsRefresh(category)
+}
+
+func (r *Runner) audioOutputRoot() string {
+	if r.Flags.DolbyAudio {
+		return filepath.Join(r.Config.Paths.Surround, "Dolby Audio")
+	}
+	if r.Flags.Atmos {
+		return filepath.Join(r.Config.Paths.Surround, "Dolby Atmos")
+	}
+	if r.Flags.AAC {
+		switch r.Config.Media.AacType {
+		case "aac-binaural":
+			return filepath.Join(r.Config.Paths.Surround, "Binaural")
+		case "aac-downmix":
+			return filepath.Join(r.Config.Paths.Surround, "Downmix")
+		}
+		return r.Config.Paths.Aac
+	}
+	return r.Config.Paths.Alac
 }

@@ -211,7 +211,7 @@ func linkSharedFile(source, destination string) error {
 }
 
 func sharedAssetName(name string) bool {
-	return name == "release-info.txt" || name == "biography.txt" || name == "colors.json" || name == "logo.png" || name == "folder.jpg" || strings.HasSuffix(name, "_preview_frame.png") || strings.HasSuffix(name, "_animated_artwork.mp4")
+	return name == "cover-tall.png" || name == "tall_superhero_cover.png" || name == "release-info.txt" || name == "biography.txt" || name == "colors.json" || name == "logo.png" || name == "folder.jpg" || strings.HasSuffix(name, "_preview_frame.png") || strings.HasSuffix(name, "_animated_artwork.mp4")
 }
 
 func (r *Runner) syncSharedAssets(source, destination string, recursive bool) error {
@@ -284,6 +284,9 @@ func (r *Runner) syncSharedAssets(source, destination string, recursive bool) er
 				return err
 			}
 			category := "Artist information"
+			if entry.Name() == "cover-tall.png" || entry.Name() == "tall_superhero_cover.png" {
+				category = "Covers"
+			}
 			if strings.HasSuffix(entry.Name(), "_preview_frame.png") || strings.HasSuffix(entry.Name(), "_animated_artwork.mp4") || entry.Name() == "folder.jpg" {
 				category = "Motion Artwork"
 			}

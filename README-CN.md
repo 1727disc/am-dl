@@ -215,7 +215,7 @@ chmod +x amdl
 ```yaml
 paths:
   alac: "/sdcard/Music/amdl"
-  atmos: "/sdcard/Music/amdl-atmos"
+  surround: "/sdcard/Music/amdl-surround"
   aac: "/sdcard/Music/amdl-aac"
   mv: "/sdcard/Music/amdl-mv"
 ```
@@ -287,12 +287,14 @@ general:
 # 保存目录。相对路径从运行目录解析。
 paths:
   alac: "AM-Lossless"
-  atmos: "AM-Atmos"
+  surround: "AM-Surround"
   aac: "AM-AAC"
   mv: "AM-MV"
 ```
 
 如果 wrapper-lite 运行在其他机器或容器中，把 `127.0.0.1` 换成该主机的局域网地址或公网可达地址。
+
+环绕音频使用 `paths.surround`，并按请求格式保存到 `Atmos`、`Dolby Audio`、`Binaural` 或 `Downmix` 子文件夹。Atmos 下载可能包含 AC-3 回退音轨。现有配置应将 `paths.atmos` 改为 `paths.surround`。
 
 ## 使用方法
 
@@ -348,7 +350,10 @@ Windows PowerShell：
 ./amdl --search song "you move me"
 ./amdl --search artist "taylor swift"
 ./amdl --search video "you move me"
+./amdl --search label "SM Entertainment"
 ```
+唱片公司结果可按热门发行或最新发行翻页浏览，并选择专辑下载。 启用实验性选项 `paths.label-folders` 可将唱片公司资料保存在唱片公司文件夹下；启用 `metadata.extras.save-label-extras` 可保存唱片公司图片和简介（如果可用）。专辑始终保存在歌手文件夹下；未启用唱片公司文件夹时，唱片公司资料保存在歌手文件夹的 `label-extra` 下。
+
 
 不指定类型时，将一起显示 Apple 推荐的歌曲、专辑、歌手和音乐视频结果。指定类型可以浏览更多该类型的结果。
 
@@ -409,7 +414,7 @@ metadata:
   lyrics:
     save-file: false                      # 是否保存外部歌词文件（.lrc / .ttml）到磁盘
     embed: true                           # 是否将歌词直接嵌入音频文件标签
-    type: "lyrics"                        # 歌词类型："lyrics"（标准逐行歌词）或 "syllable-lyrics"（逐词/逐字动态歌词）
+    type: "lyrics"                        # 歌词类型："lyrics"（标准逐行歌词）"syllable-lyrics"（逐词/逐字动态歌词）或 "plain"（无时间戳）
     format: "lrc"                         # 歌词格式："lrc" 或 "ttml"
     extra: ""                             # 附加歌词选项：""（默认原语种）、"translation"（翻译歌词）或 "pronunciation"（发音/罗马音歌词）
 ```
@@ -419,6 +424,8 @@ metadata:
 > - `extra` 设置为 `"translation"` 获取翻译歌词，设置为 `"pronunciation"` 获取发音/罗马音歌词（需 Apple Music 官方提供对应数据）。
 
 ## 歌手、专辑和播放列表素材下载
+
+设置 `metadata.artwork.save-tall-cover: true` 可将可用的专辑静态竖版封面保存到 `release-extra`。
 
 `save-artist-extras` 保存歌手的标志、颜色和简介。`save-release-extras` 将专辑和播放列表的信息、简介及曲目列表保存到 `release-extra/release-info.txt`，并在有数据时将歌曲制作人员信息嵌入歌曲元数据。同时启用 `save-release-animated` 和 `save-release-extras` 时会保存专辑或播放列表的动态封面预览帧；同时启用 `save-artist-animated` 和 `save-artist-extras` 时会保存歌手的预览帧。 将 `metadata.extras.orientation-motion-previews` 设为 `false` 可跳过方形和竖向作品预览帧，同时保留宽屏及视频预览帧；歌手预览帧不受影响。
 

@@ -703,7 +703,7 @@ func (r *Runner) extractMedia(b string, more_mode bool) (string, string, error) 
 	var Quality string
 	for _, variant := range master.Variants {
 		if r.Flags.Atmos {
-			if variant.Codecs == "ec-3" && strings.Contains(variant.Audio, "atmos") {
+			if !r.Flags.DolbyAudio && variant.Codecs == "ec-3" && strings.Contains(variant.Audio, "atmos") {
 				if r.Flags.Debug && !more_mode {
 					fmt.Printf("Debug: Found Dolby Atmos variant - %s (Bitrate: %d Kbps)\n",
 						variant.Audio, variant.Bandwidth/1000)
@@ -747,7 +747,7 @@ func (r *Runner) extractMedia(b string, more_mode bool) (string, string, error) 
 				}
 				aacregex := regexp.MustCompile(`audio-stereo-\d+`)
 				replaced := aacregex.ReplaceAllString(variant.Audio, "aac")
-				if replaced == r.Config.Media.AacType {
+				if replaced == r.Config.Media.AacType || (r.Config.Media.AacType == "aac-binaural" && variant.Audio == "audio-stereo-binaural") || (r.Config.Media.AacType == "aac-downmix" && variant.Audio == "audio-stereo-downmix") {
 					if !r.Flags.Debug && !more_mode {
 						fmt.Printf("%s\n", variant.Audio)
 					}
@@ -756,8 +756,10 @@ func (r *Runner) extractMedia(b string, more_mode bool) (string, string, error) 
 						return "", "", err
 					}
 					streamUrl = streamUrlTemp
-					split := strings.Split(variant.Audio, "-")
-					Quality = fmt.Sprintf("%s Kbps", split[2])
+					Quality = fmt.Sprintf("%d Kbps", variant.AverageBandwidth/1000)
+					if variant.AverageBandwidth == 0 {
+						Quality = fmt.Sprintf("%d Kbps", variant.Bandwidth/1000)
+					}
 					break
 				}
 			}

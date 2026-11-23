@@ -505,13 +505,7 @@ func (r *Runner) ripStation(albumId string, token string, storefront string, med
 		singerFoldername = strings.TrimSpace(singerFoldername)
 		fmt.Println(singerFoldername)
 	}
-	singerFolder := filepath.Join(r.Config.Paths.Alac, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	if r.Flags.Atmos {
-		singerFolder = filepath.Join(r.Config.Paths.Atmos, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	}
-	if r.Flags.AAC {
-		singerFolder = filepath.Join(r.Config.Paths.Aac, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	}
+	singerFolder := filepath.Join(r.audioOutputRoot(), forbiddenNames.ReplaceAllString(singerFoldername, "_"))
 	if err := createDirectory(singerFolder); err != nil {
 		return err
 	}
@@ -787,16 +781,32 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 		singerFoldername = strings.TrimSpace(singerFoldername)
 		fmt.Println(singerFoldername)
 	}
-	singerFolder := filepath.Join(r.Config.Paths.Alac, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	if r.Flags.Atmos {
-		singerFolder = filepath.Join(r.Config.Paths.Atmos, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
+	outputRoot := r.audioOutputRoot()
+	var labelDir string
+	if r.selectedLabel != nil && r.Config.Paths.LabelFolders {
+		labelDir = filepath.Join(outputRoot, "Label", assetFolderName(r.selectedLabel.Name, r.selectedLabel.ID))
+		if err := os.MkdirAll(labelDir, 0755); err != nil {
+			return err
+		}
 	}
-	if r.Flags.AAC {
-		singerFolder = filepath.Join(r.Config.Paths.Aac, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	}
+	singerFolder := filepath.Join(outputRoot, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
 	if err := createDirectory(singerFolder); err != nil {
 		return err
 	}
+
+	if r.selectedLabel != nil && r.Config.Metadata.Extras.SaveLabelExtras && !r.Flags.LyricOnly && !r.Flags.Refresh {
+		extraDir := labelDir
+		if extraDir == "" {
+			extraDir = filepath.Join(singerFolder, "label-extra", assetFolderName(r.selectedLabel.Name, r.selectedLabel.ID))
+		}
+		if err := os.MkdirAll(extraDir, 0755); err != nil {
+			return err
+		}
+		if err := r.saveLabelDetails(extraDir, storefront, r.selectedLabel.ID, token, mediaUserToken); err != nil {
+			fmt.Printf("Failed to save label information: %v\n", err)
+		}
+	}
+
 	artistID := ""
 	masterArtistName := meta.Data[0].Attributes.ArtistName
 	if len(meta.Data[0].Relationships.Artists.Data) > 0 {
@@ -926,6 +936,33 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 		covPath, err = r.writeCover(albumFolderPath, "cover", meta.Data[0].Attributes.Artwork.URL)
 		if err != nil {
 			fmt.Println("Failed to write cover.")
+		}
+	}
+	if !r.Flags.LyricOnly && r.downloadCategory("Covers") && r.Config.Metadata.Artwork.SaveTallCover {
+		art := meta.Data[0].Attributes.EditorialArtwork
+		images := []struct {
+			name, url     string
+			width, height int
+		}{
+			{"cover-tall.png", art.StaticDetailTall.URL, art.StaticDetailTall.Width, art.StaticDetailTall.Height},
+			{"tall_superhero_cover.png", art.SuperHeroTall.URL, art.SuperHeroTall.Width, art.SuperHeroTall.Height},
+		}
+		if err := r.withSharedAssets(albumFolderPath, "release-extra", func(dir string) error {
+			extra := filepath.Join(dir, "release-extra")
+			for _, image := range images {
+				if image.url == "" {
+					continue
+				}
+				if err := os.MkdirAll(extra, 0755); err != nil {
+					return err
+				}
+				if err := r.saveTallCover(extra, image.name, image.url, image.width, image.height); err != nil {
+					return fmt.Errorf("%s: %w", image.name, err)
+				}
+			}
+			return nil
+		}); err != nil {
+			fmt.Printf("Failed to save tall cover: %v\n", err)
 		}
 	}
 	if !r.Flags.LyricOnly && r.downloadCategory("Motion Artwork") && r.Config.Metadata.Artwork.SaveReleaseAnimated {
@@ -1085,13 +1122,7 @@ func (r *Runner) ripPlaylist(playlistId string, token string, storefront string,
 		singerFoldername = strings.TrimSpace(singerFoldername)
 		fmt.Println(singerFoldername)
 	}
-	singerFolder := filepath.Join(r.Config.Paths.Alac, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	if r.Flags.Atmos {
-		singerFolder = filepath.Join(r.Config.Paths.Atmos, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	}
-	if r.Flags.AAC {
-		singerFolder = filepath.Join(r.Config.Paths.Aac, forbiddenNames.ReplaceAllString(singerFoldername, "_"))
-	}
+	singerFolder := filepath.Join(r.audioOutputRoot(), forbiddenNames.ReplaceAllString(singerFoldername, "_"))
 	if err := createDirectory(singerFolder); err != nil {
 		return err
 	}
