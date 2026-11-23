@@ -78,3 +78,46 @@ func (r *Runner) saveLabelImage(dir, name, template string, width, height int) e
 	_, err = updateAssetFromTemp(tmp.Name(), path)
 	return err
 }
+
+// saveLabelExtras shares label files across output folders when enabled.
+func (r *Runner) saveLabelExtras(local, storefront string, label SearchResultItem, token, userToken string) error {
+	if !r.Config.Paths.Symlinking {
+		return r.saveLabelDetails(local, storefront, label.ID, token, userToken)
+	}
+	if strings.TrimSpace(r.Config.Paths.Master) == "" {
+		return fmt.Errorf("paths.master must be set when symlinking is enabled")
+	}
+	master := filepath.Join(r.Config.Paths.Master, "Labels", assetFolderName(label.Name, label.ID))
+	localAbs, err := filepath.Abs(local)
+	if err != nil {
+		return err
+	}
+	rootAbs, err := filepath.Abs(r.Config.Paths.Master)
+	if err != nil {
+		return err
+	}
+	if pathWithin(rootAbs, localAbs) || pathWithin(localAbs, rootAbs) {
+		return fmt.Errorf("the Master folder must be separate from the output folder")
+	}
+	if err := os.MkdirAll(master, 0755); err != nil {
+		return err
+	}
+	downloadErr := r.saveLabelDetails(master, storefront, label.ID, token, userToken)
+	var problems []error
+	if downloadErr != nil {
+		problems = append(problems, downloadErr)
+	}
+	for _, name := range []string{"about.txt", "image.png", "banner.png"} {
+		src := filepath.Join(master, name)
+		if exists, err := fileExists(src); err != nil {
+			problems = append(problems, err)
+			continue
+		} else if !exists {
+			continue
+		}
+		if err := linkSharedFile(src, filepath.Join(local, name)); err != nil {
+			problems = append(problems, err)
+		}
+	}
+	return errors.Join(problems...)
+}

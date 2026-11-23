@@ -352,7 +352,7 @@ Windows PowerShell：
 ./amdl --search video "you move me"
 ./amdl --search label "SM Entertainment"
 ```
-唱片公司结果可按热门发行或最新发行翻页浏览，并选择专辑下载。 启用实验性选项 `paths.label-folders` 可将唱片公司资料保存在唱片公司文件夹下；启用 `metadata.extras.save-label-extras` 可保存唱片公司图片和简介（如果可用）。专辑始终保存在歌手文件夹下；未启用唱片公司文件夹时，唱片公司资料保存在歌手文件夹的 `label-extra` 下。
+唱片公司结果可按热门发行或最新发行翻页浏览，并选择专辑下载。 启用实验性选项 `paths.label-folders` 可将唱片公司资料保存在唱片公司文件夹下；启用 `metadata.extras.save-label-extras` 可保存唱片公司图片和简介（如果可用）。专辑始终保存在歌手文件夹下；未启用唱片公司文件夹时，唱片公司资料保存在歌手文件夹的 `label-extra` 下。启用符号链接后，唱片公司资料保存在 Master 中，并链接到所选位置。
 
 
 不指定类型时，将一起显示 Apple 推荐的歌曲、专辑、歌手和音乐视频结果。指定类型可以浏览更多该类型的结果。

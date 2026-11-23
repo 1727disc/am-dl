@@ -349,7 +349,7 @@ metadata:
     save-label-extras: true
 ```
 
-Albums remain in their normal artist folders. Label extras save `image.png` and `about.txt` under `<quality>/Label/<label> [ID]`, or under the artist’s `label-extra/<label> [ID]` when label folders are disabled.
+Albums remain in their normal artist folders. Label extras save `image.png`, `banner.png`, and `about.txt` under `<quality>/Label/<label> [ID]`, or under the artist’s `label-extra/<label> [ID]` when label folders are disabled. With symlinking enabled, label files are stored once in Master and linked into the selected location.
 
 
 Without a type, search shows Apple's top song, album, artist, and music video results together. Specify a type to browse more results of that kind.

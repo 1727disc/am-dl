@@ -802,7 +802,7 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 		if err := os.MkdirAll(extraDir, 0755); err != nil {
 			return err
 		}
-		if err := r.saveLabelDetails(extraDir, storefront, r.selectedLabel.ID, token, mediaUserToken); err != nil {
+		if err := r.saveLabelExtras(extraDir, storefront, *r.selectedLabel, token, mediaUserToken); err != nil {
 			fmt.Printf("Failed to save label information: %v\n", err)
 		}
 	}

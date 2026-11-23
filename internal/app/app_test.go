@@ -896,6 +896,33 @@ func TestSaveLabelDetails(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(dir, "banner.png")); err != nil || !bytes.Equal(data, img.Bytes()) {
 		t.Fatalf("banner: %v", err)
 	}
+	t.Run("shared label files", func(t *testing.T) {
+		requireSymlinks(t)
+		root := t.TempDir()
+		cfg := config.Default()
+		cfg.Paths.Symlinking, cfg.Paths.Master = true, filepath.Join(root, "Master")
+		r := NewRunner(cfg)
+		label := SearchResultItem{Name: "Label", ID: "123"}
+		for _, quality := range []string{"Lossless", "AAC"} {
+			local := filepath.Join(root, quality, "Label")
+			if err := os.MkdirAll(local, 0755); err != nil {
+				t.Fatal(err)
+			}
+			if err := r.saveLabelExtras(local, "us", label, "token", ""); err != nil {
+				t.Fatal(err)
+			}
+			for _, name := range []string{"about.txt", "image.png", "banner.png"} {
+				path := filepath.Join(local, name)
+				if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+					t.Fatalf("%s is not a link: %v", path, err)
+				}
+				if _, err := os.ReadFile(path); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+	})
+
 }
 
 func TestTallCoverDownload(t *testing.T) {
