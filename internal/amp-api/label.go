@@ -16,6 +16,13 @@ type LabelDetails struct {
 		Width  int    `json:"width"`
 		Height int    `json:"height"`
 	} `json:"artwork"`
+	EditorialArtwork struct {
+		BannerUber struct {
+			URL    string `json:"url"`
+			Width  int    `json:"width"`
+			Height int    `json:"height"`
+		} `json:"bannerUber"`
+	} `json:"editorialArtwork"`
 	Description struct {
 		Short    string `json:"short"`
 		Standard string `json:"standard"`

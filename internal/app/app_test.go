@@ -877,7 +877,7 @@ func TestSaveLabelDetails(t *testing.T) {
 	t.Cleanup(func() { download.Client = original })
 	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
 		if req.URL.Host == "amp-api.music.apple.com" {
-			body := `{"data":[{"id":"123"}],"resources":{"record-labels":{"123":{"attributes":{"name":"Label","description":{"standard":"Label biography"},"artwork":{"url":"https://images.example/{w}x{h}bb.{f}","width":1,"height":1}}}}}}`
+			body := `{"data":[{"id":"123"}],"resources":{"record-labels":{"123":{"attributes":{"name":"Label","description":{"standard":"Label biography"},"artwork":{"url":"https://images.example/{w}x{h}bb.{f}","width":1,"height":1},"editorialArtwork":{"bannerUber":{"url":"https://images.example/{w}x{h}sr.{f}","width":4,"height":1}}}}}}}`
 			return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 		}
 		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(bytes.NewReader(img.Bytes())), Request: req}, nil
@@ -892,6 +892,9 @@ func TestSaveLabelDetails(t *testing.T) {
 	}
 	if data, err := os.ReadFile(filepath.Join(dir, "image.png")); err != nil || !bytes.Equal(data, img.Bytes()) {
 		t.Fatalf("image: %v", err)
+	}
+	if data, err := os.ReadFile(filepath.Join(dir, "banner.png")); err != nil || !bytes.Equal(data, img.Bytes()) {
+		t.Fatalf("banner: %v", err)
 	}
 }
 
