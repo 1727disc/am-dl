@@ -16,6 +16,7 @@ import (
 	"amdl/internal/download"
 	"amdl/internal/updater"
 	"amdl/internal/version"
+	"amdl/internal/wrapper"
 )
 
 func Main() {
@@ -26,7 +27,7 @@ func Main() {
 		search_type string
 	)
 	pflag.StringVarP(&configFile, "config", "c", "", "Path to custom config file (default: config.yaml)")
-	pflag.StringVar(&search_type, "search", "", "Search top results, or specify 'album', 'song', 'artist', 'video', or 'label' followed by a query.")
+	pflag.StringVar(&search_type, "search", "", "Search the catalog or your library.")
 	pflag.BoolVar(&r.Flags.Atmos, "atmos", false, "Enable atmos download mode")
 	pflag.BoolVar(&r.Flags.DolbyAudio, "dolby-audio", false, "Download Dolby Audio (AC-3)")
 	pflag.BoolVar(&r.Flags.AAC, "aac", false, "Enable adm-aac download mode")
@@ -56,6 +57,7 @@ func Main() {
 		prog := progName()
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] [url1 url2 ...]\n", prog)
 		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video|label] <query>\n", prog)
+		fmt.Fprintf(os.Stderr, "Library Search: %s --search library [recent|playlist|song|album] [query]\n", prog)
 		fmt.Println("\nOptions:")
 		pflag.PrintDefaults()
 	}
@@ -161,7 +163,19 @@ func Main() {
 		fmt.Printf("proxy config error: %v\n", err)
 		return
 	}
-	token, err := ampapi.GetToken()
+	var token string
+	if password := os.Getenv("WLITE_PWD"); search_type == "library" && password != "" {
+		credentials, err := wrapper.New(r.Flags.LiteServerFlag).Tokens(password)
+		if err != nil {
+			fmt.Println("Failed to get library credentials from wrapper:", err)
+			return
+		}
+		token = credentials.AuthorizationToken
+		r.Config.General.MediaUserToken = credentials.MediaUserToken
+	}
+	if token == "" {
+		token, err = ampapi.GetToken()
+	}
 	if err != nil {
 		if r.Config.General.AuthorizationToken != "" && r.Config.General.AuthorizationToken != "your-authorization-token" {
 			token = strings.Replace(r.Config.General.AuthorizationToken, "Bearer ", "", -1)
@@ -175,12 +189,27 @@ func Main() {
 
 	if search_type != "" {
 		scope, searchArgs := parseSearchInput(search_type, args)
-		if strings.TrimSpace(strings.Join(searchArgs, " ")) == "" {
+		classicalArtist := search_type == "classical"
+		if classicalArtist {
+			if len(args) == 0 || (args[0] != "artist" && args[0] != "album" && args[0] != "track" && args[0] != "playlist") {
+				fmt.Println("Use --search classical artist|album|track|playlist <query>.")
+				return
+			}
+			searchArgs = args[1:]
+		}
+		if search_type != "library" && strings.TrimSpace(strings.Join(searchArgs, " ")) == "" {
 			fmt.Println("Error: --search flag requires a query.")
 			pflag.Usage()
 			return
 		}
-		selectedUrl, err := r.handleSearch(scope, searchArgs, token)
+		var selectedUrl string
+		if search_type == "library" {
+			selectedUrl, err = r.searchLibrary(args, token)
+		} else if classicalArtist {
+			selectedUrl, err = r.searchClassical(strings.Join(searchArgs, " "), args[0], token)
+		} else {
+			selectedUrl, err = r.handleSearch(scope, searchArgs, token)
+		}
 		if err != nil {
 			fmt.Printf("\nSearch process failed: %v\n", err)
 			return
@@ -228,6 +257,20 @@ func Main() {
 		for albumNum, urlRaw := range os.Args {
 			fmt.Printf("Queue %d of %d: ", albumNum+1, albumTotal)
 			var storefront, albumId string
+			if handled, err := r.handlePrivateLibrary(urlRaw, token); handled {
+				if err != nil {
+					fmt.Println("Failed to download library item:", err)
+					r.State.Counter.Error++
+				}
+				continue
+			}
+			if handled, err := r.handleClassicalRecording(urlRaw, token); handled {
+				if err != nil {
+					fmt.Println("Failed to download Classical recording:", err)
+					r.State.Counter.Error++
+				}
+				continue
+			}
 
 			if strings.Contains(urlRaw, "/music-video/") {
 				if r.Flags.LyricOnly || r.Flags.Refresh {

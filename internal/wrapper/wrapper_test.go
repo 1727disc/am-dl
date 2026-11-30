@@ -60,6 +60,24 @@ func TestStatus(t *testing.T) {
 	}
 }
 
+func TestTokensAuthenticated(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/tokens" || r.Header.Get("Authorization") != "Bearer test-admin-password" {
+			http.Error(w, "unauthorized", http.StatusUnauthorized)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(Response[Tokens]{Data: Tokens{AuthorizationToken: "dev", MediaUserToken: "music"}})
+	}))
+	defer server.Close()
+	got, err := New(server.URL).Tokens("test-admin-password")
+	if err != nil || got.MediaUserToken != "music" || got.AuthorizationToken != "dev" {
+		t.Fatalf("Tokens() = %+v, %v", got, err)
+	}
+	if _, err := New(server.URL).Tokens("wrong"); err == nil {
+		t.Fatal("expected authentication error")
+	}
+}
+
 func TestM3U8(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/m3u8" || r.URL.Query().Get("adamId") != "999" {

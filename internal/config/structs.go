@@ -42,6 +42,7 @@ type MVConfig struct {
 
 // PathsConfig holds destination folder paths and naming templates for downloaded content.
 type PathsConfig struct {
+	Classical      string `koanf:"classical"`
 	Symlinking     bool   `koanf:"symlinking"`
 	Versioning     bool   `koanf:"versioning"`
 	LabelFolders   bool   `koanf:"label-folders"`

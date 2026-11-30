@@ -338,7 +338,25 @@ Enter track numbers separated by spaces.
 ./amdl --search artist "taylor swift"
 ./amdl --search video "you move me"
 ./amdl --search label "SM Entertainment"
+./amdl --search library
+./amdl --search library recent
+./amdl --search library playlist "Favorites"
+./amdl --search library song "you move me"
+./amdl --search library album "Thriller"
 ```
+
+Library search requires a media user token. Set the `WLITE_PWD` environment
+variable to the password configured on a compatible wrapper to fetch the current tokens
+automatically, or set `general.media-user-token` manually. The wrapper password
+and tokens travel in plaintext over HTTP; use loopback or a protected tunnel
+for a remote wrapper. Recently added items can be
+filtered by adding a query after `recent`. Private library songs and collections
+can contain uploaded files and catalog songs. Uploaded files are saved in their
+available source format in the AAC output folder, without conversion; the
+quality selector applies to catalog songs. Catalog songs in private collections
+use their normal album download paths. Uploaded files retain their existing
+metadata; playlist-specific tagging, playlist files and extra assets are not
+yet generated for private collections.
 Label results let you browse pages of Top Releases or Latest Releases and select an album to download. To save label information in an experimental label folder, enable these settings:
 
 ```yaml

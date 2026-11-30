@@ -33,7 +33,7 @@ func GetPlaylistResp(storefront string, id string, language string, token string
 	//query.Set("fields[artists]", "name,artwork")
 	//query.Set("fields[albums:albums]", "artistName,artwork,name,releaseDate,url")
 	//query.Set("fields[record-labels]", "name")
-	query.Set("extend", "editorialVideo,extendedAssetUrls,trackCount")
+	query.Set("extend", "editorialArtwork,editorialVideo,extendedAssetUrls,trackCount")
 	query.Set("l", language)
 	req.URL.RawQuery = query.Encode()
 	do, err := download.Client.Do(req)
@@ -120,45 +120,53 @@ type PlaylistRespData struct {
 			ID   string `json:"id"`
 			Kind string `json:"kind"`
 		} `json:"playParams"`
-		IsCompilation  bool `json:"isCompilation"`
+		IsCompilation    bool `json:"isCompilation"`
+		EditorialArtwork map[string]struct {
+			ImageTraits []string `json:"imageTraits"`
+		} `json:"editorialArtwork"`
 		EditorialVideo struct {
 			MotionWide struct {
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionWideVideo21x9"`
 			MotionTall struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionTallVideo3x4"`
 			MotionSquare struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionSquareVideo1x1"`
 			MotionDetailTall struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionDetailTall"`
 			MotionDetailSquare struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionDetailSquare"`
 		} `json:"editorialVideo"`

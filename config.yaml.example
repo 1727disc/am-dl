@@ -31,6 +31,7 @@ media:
 # 3. Storage Paths & Templates (Save Folders & Naming Templates)
 # ------------------------------------------------------------------------------
 paths:
+  classical: "AM-Classical"               # Separate root for Classical recordings
   symlinking: false                       # Experimental: share artwork, TTML, and information through symbolic links
   versioning: false                       # Experimental: timestamp duplicate album downloads
   label-folders: false                    # Experimental: save label data under Label/<label>

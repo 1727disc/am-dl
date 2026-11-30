@@ -26,6 +26,7 @@ func Default() Config {
 			},
 		},
 		Paths: PathsConfig{
+			Classical:      "AM-Classical",
 			Symlinking:     false,
 			Versioning:     false,
 			Master:         "AM-Master",

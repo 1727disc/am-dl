@@ -948,3 +948,82 @@ func TestTallCoverDownload(t *testing.T) {
 		t.Fatalf("saved image: %v", err)
 	}
 }
+
+func TestSaveArtworkTraits(t *testing.T) {
+	dir := t.TempDir()
+	r := NewRunner(config.Default())
+	traits := map[string][]string{"editorialVideo.motionTallVideo3x4.previewFrame": {"hasTitle"}, "empty": nil}
+	if err := r.saveArtworkTraits(dir, traits); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "release-extra", "artwork-traits.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string][]string
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || len(got["editorialVideo.motionTallVideo3x4.previewFrame"]) != 1 || got["editorialVideo.motionTallVideo3x4.previewFrame"][0] != "hasTitle" {
+		t.Fatalf("unexpected traits: %v", got)
+	}
+}
+
+func TestPrivateLibraryUploadUsesUniversalLibraryID(t *testing.T) {
+	oldClient := download.Client
+	t.Cleanup(func() { download.Client = oldClient })
+	var playbackRequests int
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		status, body := 200, ""
+		switch {
+		case req.URL.Host == "amp-api.music.apple.com" && req.URL.Path == "/v1/me/library/songs/i.test":
+			body = `{"data":[{"id":"i.test","type":"library-songs","attributes":{"name":"Private Song","artistName":"Artist","albumName":"Album","trackNumber":1}}]}`
+		case req.URL.Host == "play.music.apple.com" && req.Method == http.MethodPost:
+			var payload map[string]string
+			if err := json.NewDecoder(req.Body).Decode(&payload); err != nil || payload["universalLibraryId"] != "i.test" || payload["salableAdamId"] != "" {
+				t.Errorf("unexpected playback request: %v %v", payload, err)
+			}
+			playbackRequests++
+			body = `{"songList":[{"assets":[{"URL":"https://assets.example/audio?signature=secret","metadata":{"fileExtension":"m4a"}}]}]}`
+		case req.URL.Host == "assets.example":
+			body = "uploaded-audio"
+		default:
+			t.Errorf("unexpected request: %s %s", req.Method, req.URL.Path)
+			status = 404
+		}
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), ContentLength: int64(len(body)), Request: req}, nil
+	})}
+	cfg := config.Default()
+	cfg.Paths.Aac = t.TempDir()
+	cfg.General.MediaUserToken = "test-user-token"
+	r := NewRunner(cfg)
+	handled, err := r.handlePrivateLibrary("https://music.apple.com/us/private-library/songs/i.test", "test-developer-token")
+	if !handled || err != nil {
+		t.Fatalf("handled=%v err=%v", handled, err)
+	}
+	got, err := os.ReadFile(filepath.Join(cfg.Paths.Aac, "Artist", "Album", "01. Private Song.m4a"))
+	if err != nil || string(got) != "uploaded-audio" {
+		t.Fatalf("uploaded audio = %q, err=%v", got, err)
+	}
+	if playbackRequests != 1 {
+		t.Fatalf("playback requests = %d", playbackRequests)
+	}
+}
+
+func TestPrivateLibraryTracksFollowPages(t *testing.T) {
+	oldClient := download.Client
+	t.Cleanup(func() { download.Client = oldClient })
+	var calls int
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		calls++
+		body := `{"data":[{"id":"i.one","type":"library-songs"}],"next":"/v1/me/library/playlists/p.test/tracks?offset=1"}`
+		if req.URL.Query().Get("offset") == "1" {
+			body = `{"data":[{"id":"i.two","type":"library-songs"}]}`
+		}
+		return &http.Response{StatusCode: 200, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	items, err := ampapi.GetLibraryTracks("playlists", "p.test", "dev", "user")
+	if err != nil || len(items) != 2 || items[0].ID != "i.one" || items[1].ID != "i.two" || calls != 2 {
+		t.Fatalf("items=%v calls=%d err=%v", items, calls, err)
+	}
+}

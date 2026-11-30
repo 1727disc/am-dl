@@ -29,6 +29,17 @@ type Track struct {
 	DiscTotal    int
 	AlbumData    ampapi.AlbumRespData
 	PlaylistData ampapi.PlaylistRespData
+	Classical    *ClassicalContext
+}
+
+type ClassicalContext struct {
+	RecordingID   string
+	WorkTitle     string
+	Composer      string
+	MovementTitle string
+	Position      int
+	Count         int
+	Conductor     string
 }
 
 func (t *Track) GetAlbumData(token string) error {

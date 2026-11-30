@@ -230,54 +230,61 @@ type AlbumRespData struct {
 		IsCompilation    bool `json:"isCompilation"`
 		EditorialArtwork struct {
 			StaticDetailTall struct {
-				URL    string `json:"url"`
-				Width  int    `json:"width"`
-				Height int    `json:"height"`
+				URL         string   `json:"url"`
+				Width       int      `json:"width"`
+				Height      int      `json:"height"`
+				ImageTraits []string `json:"imageTraits"`
 			} `json:"staticDetailTall"`
 			SuperHeroTall struct {
-				URL    string `json:"url"`
-				Width  int    `json:"width"`
-				Height int    `json:"height"`
+				URL         string   `json:"url"`
+				Width       int      `json:"width"`
+				Height      int      `json:"height"`
+				ImageTraits []string `json:"imageTraits"`
 			} `json:"superHeroTall"`
 		} `json:"editorialArtwork"`
 		EditorialVideo struct {
 			MotionWide struct {
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionWideVideo21x9"`
 			MotionTall struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionTallVideo3x4"`
 			MotionSquare struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionSquareVideo1x1"`
 			MotionDetailTall struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionDetailTall"`
 			MotionDetailSquare struct {
 				Video        string `json:"video"`
 				PreviewFrame struct {
-					URL    string `json:"url"`
-					Width  int    `json:"width"`
-					Height int    `json:"height"`
+					URL         string   `json:"url"`
+					Width       int      `json:"width"`
+					Height      int      `json:"height"`
+					ImageTraits []string `json:"imageTraits"`
 				} `json:"previewFrame"`
 			} `json:"motionDetailSquare"`
 		} `json:"editorialVideo"`

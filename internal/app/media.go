@@ -2,6 +2,7 @@ package app
 
 import (
 	ampapi "amdl/internal/amp-api"
+	classicaltag "amdl/internal/classicaltag"
 	"amdl/internal/download"
 	"amdl/internal/fsutil"
 	"amdl/internal/model"
@@ -428,6 +429,25 @@ func (r *Runner) writeMP4Tags(track *model.Track, lrc string, credits ampapi.Son
 	err = mp4.Write(t, deleteTags)
 	if err != nil {
 		return err
+	}
+	if c := track.Classical; c != nil {
+		if err := mp4.Close(); err != nil {
+			return err
+		}
+		classicalFile, err := classicaltag.Open(track.SavePath)
+		if err != nil {
+			return err
+		}
+		defer classicalFile.Close()
+		tags := &classicaltag.MP4Tags{
+			Title: c.MovementTitle, Work: c.WorkTitle, Movement: c.MovementTitle,
+			MovementIndex: int16(c.Position), MovementCount: int16(c.Count),
+			ShowWorkAndMovement: true, Composer: c.Composer, Conductor: c.Conductor,
+			Custom: map[string]string{"AMDL_CLASSICAL_RECORDING": c.RecordingID + "/" + track.ID},
+		}
+		if err := classicalFile.Write(tags, nil); err != nil {
+			return err
+		}
 	}
 	return nil
 }

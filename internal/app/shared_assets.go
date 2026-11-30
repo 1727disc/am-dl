@@ -211,7 +211,7 @@ func linkSharedFile(source, destination string) error {
 }
 
 func sharedAssetName(name string) bool {
-	return name == "cover-tall.png" || name == "tall_superhero_cover.png" || name == "release-info.txt" || name == "biography.txt" || name == "colors.json" || name == "logo.png" || name == "folder.jpg" || strings.HasSuffix(name, "_preview_frame.png") || strings.HasSuffix(name, "_animated_artwork.mp4")
+	return name == "artwork-traits.json" || name == "cover-tall.png" || name == "tall_superhero_cover.png" || name == "release-info.txt" || name == "biography.txt" || name == "colors.json" || name == "logo.png" || name == "folder.jpg" || strings.HasSuffix(name, "_preview_frame.png") || strings.HasSuffix(name, "_animated_artwork.mp4")
 }
 
 func (r *Runner) syncSharedAssets(source, destination string, recursive bool) error {
@@ -290,7 +290,7 @@ func (r *Runner) syncSharedAssets(source, destination string, recursive bool) er
 			if strings.HasSuffix(entry.Name(), "_preview_frame.png") || strings.HasSuffix(entry.Name(), "_animated_artwork.mp4") || entry.Name() == "folder.jpg" {
 				category = "Motion Artwork"
 			}
-			if entry.Name() == "release-info.txt" {
+			if entry.Name() == "release-info.txt" || entry.Name() == "artwork-traits.json" {
 				category = "Album information"
 			}
 			if err == nil && localInfo.Mode().IsRegular() && r.wantsRefresh(category) {

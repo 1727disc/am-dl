@@ -899,6 +899,21 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 	album.SaveName = albumFolderName
 	fmt.Println(albumFolderName)
 	if !r.Flags.LyricOnly && r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information") {
+		a := meta.Data[0].Attributes
+		traits := map[string][]string{
+			"editorialVideo.motionWideVideo21x9.previewFrame":  a.EditorialVideo.MotionWide.PreviewFrame.ImageTraits,
+			"editorialVideo.motionTallVideo3x4.previewFrame":   a.EditorialVideo.MotionTall.PreviewFrame.ImageTraits,
+			"editorialVideo.motionSquareVideo1x1.previewFrame": a.EditorialVideo.MotionSquare.PreviewFrame.ImageTraits,
+			"editorialVideo.motionDetailTall.previewFrame":     a.EditorialVideo.MotionDetailTall.PreviewFrame.ImageTraits,
+			"editorialVideo.motionDetailSquare.previewFrame":   a.EditorialVideo.MotionDetailSquare.PreviewFrame.ImageTraits,
+		}
+		traits["editorialArtwork.staticDetailTall"] = a.EditorialArtwork.StaticDetailTall.ImageTraits
+		traits["editorialArtwork.superHeroTall"] = a.EditorialArtwork.SuperHeroTall.ImageTraits
+		if err := r.withSharedAssets(albumFolderPath, "release-extra", func(dir string) error { return r.saveArtworkTraits(dir, traits) }); err != nil {
+			fmt.Printf("Failed to save artwork traits: %v\n", err)
+		}
+	}
+	if !r.Flags.LyricOnly && r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information") {
 		if err := r.withSharedAssets(albumFolderPath, "release-extra", func(dir string) error {
 			if r.wantsRefresh("Album information") {
 				content, err := renderAlbumInfo(&meta.Data[0])
@@ -1199,6 +1214,22 @@ func (r *Runner) ripPlaylist(playlistId string, token string, storefront string,
 	}
 	playlist.SaveName = playlistFolder
 	fmt.Println(playlistFolder)
+	if !r.Flags.LyricOnly && r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information") {
+		a := meta.Data[0].Attributes
+		traits := map[string][]string{
+			"editorialVideo.motionWideVideo21x9.previewFrame":  a.EditorialVideo.MotionWide.PreviewFrame.ImageTraits,
+			"editorialVideo.motionTallVideo3x4.previewFrame":   a.EditorialVideo.MotionTall.PreviewFrame.ImageTraits,
+			"editorialVideo.motionSquareVideo1x1.previewFrame": a.EditorialVideo.MotionSquare.PreviewFrame.ImageTraits,
+			"editorialVideo.motionDetailTall.previewFrame":     a.EditorialVideo.MotionDetailTall.PreviewFrame.ImageTraits,
+			"editorialVideo.motionDetailSquare.previewFrame":   a.EditorialVideo.MotionDetailSquare.PreviewFrame.ImageTraits,
+		}
+		for name, image := range a.EditorialArtwork {
+			traits["editorialArtwork."+name] = image.ImageTraits
+		}
+		if err := r.withSharedAssets(playlistFolderPath, "release-extra", func(dir string) error { return r.saveArtworkTraits(dir, traits) }); err != nil {
+			fmt.Printf("Failed to save artwork traits: %v\n", err)
+		}
+	}
 	if !r.Flags.LyricOnly && r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information") {
 		if err := r.withSharedAssets(playlistFolderPath, "release-extra", func(dir string) error {
 			if r.wantsRefresh("Album information") {
