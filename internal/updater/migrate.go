@@ -198,6 +198,12 @@ func FindMissingOptions(userConfigPath string, exampleContent string) ([]Missing
 		} else {
 			opt.DefaultText = formatScalar(opt.DefaultValue)
 		}
+		// Preserve a user's existing Classical master location when migrating
+		// the former key to its clearer name.
+		if k == "paths.classical-master" && userK.Exists("paths.classical") {
+			opt.DefaultValue = userK.String("paths.classical")
+			opt.DefaultText = strconv.Quote(userK.String("paths.classical"))
+		}
 		missing = append(missing, opt)
 	}
 

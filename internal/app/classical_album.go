@@ -41,7 +41,6 @@ func (r *Runner) saveClassicalAlbumExtras(dir, storefront, id, language string) 
 	}
 	u := url.URL{Scheme: "https", Host: "classical.music.apple.com", Path: "/api/classical/v10/query/view/" + storefront + "/album/" + id}
 	q := u.Query()
-	q.Set("platform", "web")
 	if language != "" {
 		q.Set("l", language)
 	}

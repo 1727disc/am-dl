@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 var (
@@ -19,6 +20,7 @@ type Flags struct {
 	ArtistSelect   bool
 	Debug          bool
 	PrintJSON      bool
+	GetURL         bool
 	SaveM3U8       bool
 	LyricOnly      bool
 	Refresh        bool
@@ -102,25 +104,60 @@ func (r *Runner) wantsRefresh(category string) bool {
 	return r.Flags.Refresh && r.refreshSelection[category]
 }
 
+func (r *Runner) artistInformationOnlyRefresh() bool {
+	return r.wantsRefresh("Artist information") && len(r.refreshSelection) == 1
+}
+
 func (r *Runner) downloadCategory(category string) bool {
 	return !r.Flags.Refresh || r.wantsRefresh(category)
 }
 
 func (r *Runner) audioOutputRoot() string {
+	return r.audioOutputRootFor(r.Config.Paths.Alac, r.Config.Paths.Surround, r.Config.Paths.Aac)
+}
+
+// classicalMasterRoot stores shared Classical assets separately from audio.
+func (r *Runner) classicalMasterRoot() string {
+	if strings.TrimSpace(r.Config.Paths.ClassicalMaster) == "" {
+		return "AM-Classical"
+	}
+	return r.Config.Paths.ClassicalMaster
+}
+
+// classicalAudioOutputRoot uses a Classical subfolder in each ordinary codec
+// destination. Explicit paths override their respective Classical destinations.
+func (r *Runner) classicalAudioOutputRoot() string {
+	p := r.Config.Paths
+	if r.Flags.DolbyAudio || r.Flags.Atmos || (r.Flags.AAC && (r.Config.Media.AacType == "aac-binaural" || r.Config.Media.AacType == "aac-downmix")) {
+		if p.ClassicalSurround != "" {
+			return r.audioOutputRootFor(p.Alac, p.ClassicalSurround, p.Aac)
+		}
+		return filepath.Join(r.audioOutputRoot(), "Classical")
+	}
+	if r.Flags.AAC && p.ClassicalAac != "" {
+		return filepath.Clean(p.ClassicalAac)
+	}
+	if !r.Flags.AAC && p.ClassicalAlac != "" {
+		return filepath.Clean(p.ClassicalAlac)
+	}
+	return filepath.Join(r.audioOutputRoot(), "Classical")
+}
+
+func (r *Runner) audioOutputRootFor(alac, surround, aac string) string {
 	if r.Flags.DolbyAudio {
-		return filepath.Join(r.Config.Paths.Surround, "Dolby Audio")
+		return filepath.Join(surround, "Dolby Audio")
 	}
 	if r.Flags.Atmos {
-		return filepath.Join(r.Config.Paths.Surround, "Dolby Atmos")
+		return filepath.Join(surround, "Dolby Atmos")
 	}
 	if r.Flags.AAC {
 		switch r.Config.Media.AacType {
 		case "aac-binaural":
-			return filepath.Join(r.Config.Paths.Surround, "Binaural")
+			return filepath.Join(surround, "Binaural")
 		case "aac-downmix":
-			return filepath.Join(r.Config.Paths.Surround, "Downmix")
+			return filepath.Join(surround, "Downmix")
 		}
-		return r.Config.Paths.Aac
+		return aac
 	}
-	return r.Config.Paths.Alac
+	return alac
 }

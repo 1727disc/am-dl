@@ -1,6 +1,7 @@
 package app
 
 import (
+	"amdl/internal/terminalui"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -34,7 +35,6 @@ func (r *Runner) searchClassical(query, scope, token string) (string, error) {
 	u := &url.URL{Scheme: "https", Host: "classical.music.apple.com", Path: "/api/classical/v10/query/view/" + storefront + "/search"}
 	params := u.Query()
 	params.Set("q", query)
-	params.Set("platform", "web")
 	if r.Config.General.Language != "" {
 		params.Set("l", r.Config.General.Language)
 	}
@@ -86,11 +86,12 @@ func (r *Runner) searchClassical(query, scope, token string) (string, error) {
 		return "", nil
 	}
 	var choice int
-	if err := survey.AskOne(&survey.Select{Message: "Select a Classical " + scope + ":", Options: options, PageSize: 15}, &choice); err != nil {
+	if err := terminalui.AskOne(&survey.Select{Message: "Select a Classical " + scope + ":", Options: options, PageSize: 15}, &choice); err != nil {
 		return "", nil
 	}
 	item := results[choice]
-	if scope == "artist" && r.Config.Metadata.Extras.SaveArtistExtras && r.downloadCategory("Artist information") {
+	if scope == "artist" && !r.Flags.GetURL && r.Config.Metadata.Extras.SaveArtistExtras && r.downloadCategory("Artist information") {
+		fmt.Println("Loading Classical artist information...")
 		if err := r.saveClassicalArtistBiography(storefront, item.ID, item.Title); err != nil {
 			fmt.Println("Warning: failed to save Classical artist biography:", err)
 		}
@@ -103,7 +104,9 @@ func (r *Runner) searchClassical(query, scope, token string) (string, error) {
 		if quality != "default" {
 			r.setDlFlags(quality)
 		}
-		fmt.Println("Using the standard Apple Music download flow; Classical-specific metadata is not yet applied to these results.")
+		if !r.Flags.GetURL {
+			fmt.Println("Using the standard Apple Music download flow; Classical-specific metadata is not yet applied to these results.")
+		}
 	}
 	kind := scope
 	if kind == "track" {

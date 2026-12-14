@@ -1,6 +1,7 @@
 package app
 
 import (
+	"amdl/internal/terminalui"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -35,6 +36,7 @@ func Main() {
 	pflag.BoolVar(&r.Flags.ArtistSelect, "all-album", false, "Download all artist albums")
 	pflag.BoolVar(&r.Flags.Debug, "debug", false, "Enable debug mode to show audio quality information")
 	pflag.BoolVar(&r.Flags.PrintJSON, "json", false, "Output JSON summary at the end")
+	pflag.BoolVar(&r.Flags.GetURL, "get-url", false, "Print Apple Music URLs; add 'full' to expand albums, playlists, and artists")
 	pflag.BoolVar(&r.Flags.SaveM3U8, "save-m3u8-playlist", false, "Save M3U8 playlist file")
 	pflag.BoolVar(&r.Flags.LyricOnly, "lyric", false, "Download lyrics only, without songs or videos")
 	pflag.BoolVar(&r.Flags.Refresh, "refresh", false, "Choose existing content to refresh")
@@ -56,13 +58,16 @@ func Main() {
 	pflag.Usage = func() {
 		prog := progName()
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] [url1 url2 ...]\n", prog)
-		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video|label] <query>\n", prog)
+		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video|playlist|label] <query>\n", prog)
 		fmt.Fprintf(os.Stderr, "Library Search: %s --search library [recent|playlist|song|album] [query]\n", prog)
 		fmt.Println("\nOptions:")
 		pflag.PrintDefaults()
 	}
 
-	pflag.Parse()
+	parsedArgs, getURLFull := extractGetURLFull(os.Args[1:])
+	if err := pflag.CommandLine.Parse(parsedArgs); err != nil {
+		return
+	}
 	if r.Flags.DolbyAudio {
 		r.Flags.Atmos = true
 	}
@@ -113,6 +118,10 @@ func Main() {
 		return
 	}
 
+	if r.Flags.GetURL && (r.Flags.Refresh || r.Flags.LyricOnly || r.Flags.Debug) {
+		fmt.Println("--get-url cannot be combined with --refresh, --lyric, or --debug.")
+		return
+	}
 	if r.Flags.Refresh {
 		if r.Flags.LyricOnly {
 			fmt.Println("--refresh and --lyric cannot be used together.")
@@ -120,7 +129,7 @@ func Main() {
 		}
 		var selected []string
 		prompt := &survey.MultiSelect{Message: "What do you want to refresh?", Options: []string{"Audio", "Lyrics", "Covers", "Motion Artwork", "Album information", "Artist information"}}
-		if err := survey.AskOne(prompt, &selected); err != nil {
+		if err := terminalui.AskOne(prompt, &selected); err != nil {
 			fmt.Printf("Refresh selection cancelled: %v\n", err)
 			return
 		}
@@ -186,6 +195,7 @@ func Main() {
 	}
 
 	args := pflag.Args()
+	classicalArtistSelected := false
 
 	if search_type != "" {
 		scope, searchArgs := parseSearchInput(search_type, args)
@@ -218,6 +228,7 @@ func Main() {
 			fmt.Println("\nExiting.")
 			return
 		}
+		classicalArtistSelected = classicalArtist && args[0] == "artist"
 		os.Args = []string{selectedUrl}
 	} else {
 		if len(args) == 0 {
@@ -227,7 +238,31 @@ func Main() {
 		}
 		os.Args = args
 	}
+	if r.Flags.GetURL {
+		for _, input := range os.Args {
+			links, err := r.getPublicURLs(input, token, getURLFull)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Could not get URLs: %v\n", err)
+				continue
+			}
+			for _, link := range links {
+				fmt.Println(link)
+			}
+		}
+		return
+	}
 
+	if classicalArtistSelected && !r.Flags.ArtistSelect && !r.artistInformationOnlyRefresh() {
+		selected, err := r.browseClassicalArtistRecordings(os.Args[0])
+		if err != nil {
+			fmt.Printf("Failed to browse Classical recordings: %v\n", err)
+			return
+		}
+		if selected == "" {
+			return
+		}
+		os.Args = []string{selected}
+	}
 	if strings.Contains(os.Args[0], "/artist/") {
 		urlArtistName, urlArtistID, err := r.getUrlArtistName(os.Args[0], token)
 		if err != nil {
@@ -238,6 +273,23 @@ func Main() {
 			"{UrlArtistName}", r.LimitString(urlArtistName),
 			"{ArtistId}", urlArtistID,
 		).Replace(r.Config.Paths.ArtistFolder)
+		if r.artistInformationOnlyRefresh() {
+			storefront, _ := checkUrl(os.Args[0], "artist")
+			folderName := strings.ReplaceAll(r.Config.Paths.ArtistFolder, "{ArtistName}", r.LimitString(urlArtistName))
+			folderName = strings.TrimSpace(strings.TrimSuffix(folderName, "."))
+			artistDir := filepath.Join(r.audioOutputRoot(), forbiddenNames.ReplaceAllString(folderName, "_"))
+			masterDir := filepath.Join(r.Config.Paths.Master, assetFolderName(r.LimitString(urlArtistName), urlArtistID))
+			if err := r.registerSharedAssetDir(artistDir, masterDir); err != nil {
+				fmt.Printf("Failed to refresh artist information: %v\n", err)
+				return
+			}
+			if err := r.withSharedAssets(artistDir, "artist-extra", func(dir string) error {
+				return r.saveArtistDetails(dir, storefront, urlArtistID, token, r.Config.General.MediaUserToken)
+			}); err != nil {
+				fmt.Printf("Failed to refresh artist information: %v\n", err)
+			}
+			return
+		}
 		albumArgs, err := r.checkArtist(os.Args[0], token, "albums")
 		if err != nil {
 			fmt.Println("Failed to get artist albums.")

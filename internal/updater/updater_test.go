@@ -406,3 +406,33 @@ func TestDownloadAssetSlowButProgressing(t *testing.T) {
 		t.Fatalf("unexpected body %q", data)
 	}
 }
+
+func TestMigrationPreservesLegacyClassicalMaster(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.yaml")
+	if err := os.WriteFile(path, []byte("paths:\n  classical: 'Custom Classical'\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	example := "paths:\n  classical-master: AM-Classical\n"
+	missing, err := FindMissingOptions(path, example)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(missing) != 1 || missing[0].Key != "paths.classical-master" || missing[0].DefaultValue != "Custom Classical" {
+		t.Fatalf("missing = %+v", missing)
+	}
+	if _, err = RunConfigMigrationGuide(path, example, "test", true); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migrated, err := parseYAML(string(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := migrated.String("paths.classical-master"); got != "Custom Classical" {
+		t.Fatalf("migrated value = %q", got)
+	}
+}

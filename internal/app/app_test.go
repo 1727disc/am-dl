@@ -123,12 +123,26 @@ func TestSharedAssetsAcrossCodecs(t *testing.T) {
 		if data, err := os.ReadFile(manual); err != nil || string(data) != "existing lyrics" {
 			t.Fatalf("existing lyrics changed: %q, %v", data, err)
 		}
-		if err := r.writeLyrics(albumDir, "local.lrc", "local lyrics", track); err != nil {
-			t.Fatal(err)
+		for _, format := range []string{"lrc", "txt"} {
+			r.Config.Metadata.Lyrics.Format = format
+			name := "shared." + format
+			if err := r.writeLyrics(albumDir, name, "shared lyrics", track); err != nil {
+				t.Fatal(err)
+			}
+			path := filepath.Join(albumDir, name)
+			if info, err := os.Lstat(path); err != nil || info.Mode()&os.ModeSymlink == 0 {
+				t.Fatalf("%s should be linked to Master: %v", format, err)
+			}
+			target, err := filepath.EvalSymlinks(path)
+			resolvedMaster, masterErr := filepath.EvalSymlinks(masterRelease)
+			if err != nil || masterErr != nil || !pathWithin(resolvedMaster, target) || filepath.Ext(target) != "."+format {
+				t.Fatalf("%s target = %q, %v", format, target, err)
+			}
+			if cached, found, err := r.cachedSharedLyrics(albumDir, track); err != nil || !found || cached != "shared lyrics" {
+				t.Fatalf("cached %s lyrics %q, %v, %v", format, cached, found, err)
+			}
 		}
-		if info, err := os.Lstat(filepath.Join(albumDir, "local.lrc")); err != nil || !info.Mode().IsRegular() {
-			t.Fatalf("LRC should stay local: %v", err)
-		}
+		r.Config.Metadata.Lyrics.Format = "ttml"
 		if cached, found, err := r.cachedSharedLyrics(albumDir, track); err != nil || !found || cached != "<tt>shared</tt>" {
 			t.Fatalf("cached lyrics %q, %v, %v", cached, found, err)
 		}
@@ -388,6 +402,14 @@ func TestMixedTopSearch(t *testing.T) {
 		if req.URL.Host != "amp-api-edge.music.apple.com" || req.URL.Path != "/v1/catalog/jp/search" || req.URL.Query().Get("format[resources]") != "map" || req.URL.Query().Get("platform") != "web" || req.URL.Query().Get("term") != "sample music" {
 			t.Errorf("unexpected top search request: %s", req.URL.String())
 		}
+		if !strings.Contains(req.URL.Query().Get("fields[artists]"), "genreNames") {
+			t.Error("artist search must request genres")
+		}
+		for _, field := range []string{"artistName", "releaseDate", "trackCount", "contentRating"} {
+			if !strings.Contains(req.URL.Query().Get("fields[albums]"), field) {
+				t.Errorf("album search is missing %s", field)
+			}
+		}
 		body := `{"results":{"top":{"data":[{"id":"1","type":"artists"},{"id":"2","type":"songs"},{"id":"ignored","type":"playlists"},{"id":"45","type":"music-videos"},{"id":"3","type":"albums"}]},"song":{"next":"/next","data":[{"id":"2","type":"songs"}]},"music_video":{"next":"/next","data":[{"id":"45","type":"music-videos"}]}},"resources":{"music-videos":{"45":{"id":"45","type":"music-videos","attributes":{"name":"Video","artistName":"Artist","contentRating":"clean","url":"https://music.apple.com/jp/music-video/video/45"}}},"artists":{"1":{"id":"1","type":"artists","attributes":{"name":"Artist","url":"https://music.apple.com/jp/artist/test/1"}}},"songs":{"2":{"id":"2","type":"songs","attributes":{"name":"Song","artistName":"Artist","albumName":"Album","contentRating":"explicit","url":"https://music.apple.com/jp/album/album/3"}}},"albums":{"3":{"id":"3","type":"albums","attributes":{"name":"Album","artistName":"Artist","contentRating":"clean","url":"https://music.apple.com/jp/album/album/3"}}}}}`
 		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
 	})}
@@ -408,6 +430,11 @@ func TestMixedTopSearch(t *testing.T) {
 		if !ok || item.Type != want.kind || !strings.Contains(label, want.label) || !strings.Contains(item.URL, want.path) {
 			t.Errorf("result %d: item=%+v label=%q ok=%v", i, item, label, ok)
 		}
+	}
+	artist := results[0]
+	artist.Attributes.GenreNames = []string{"Pop", "Rock"}
+	if _, label, ok := topSearchItem(artist, "jp"); !ok || label != "[Artist] Artist (Pop, Rock)" {
+		t.Errorf("artist genre label = %q (ok=%v)", label, ok)
 	}
 	songs, hasNext, err := ampapi.SearchWeb("jp", "sample music", "song", "ja", "test-token", 15, 15)
 	if err != nil || !hasNext || len(songs) != 1 || songs[0].ID != "2" {
@@ -1025,5 +1052,366 @@ func TestPrivateLibraryTracksFollowPages(t *testing.T) {
 	items, err := ampapi.GetLibraryTracks("playlists", "p.test", "dev", "user")
 	if err != nil || len(items) != 2 || items[0].ID != "i.one" || items[1].ID != "i.two" || calls != 2 {
 		t.Fatalf("items=%v calls=%d err=%v", items, calls, err)
+	}
+}
+
+func TestClassicalArtistBiographyUsesMaster(t *testing.T) {
+	requireSymlinks(t)
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"header":{"title":"Composer"},"sections":[{"type":"bio","components":[{"text":"Biography text"}]}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	root := t.TempDir()
+	cfg := config.Default()
+	cfg.Paths.ClassicalMaster = filepath.Join(root, "Classical")
+	cfg.Paths.Master = filepath.Join(root, "Master")
+	cfg.Paths.Symlinking = true
+	r := NewRunner(cfg)
+	if err := r.saveClassicalArtistBiography("us", "123", "Composer"); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cfg.Paths.ClassicalMaster, "Artists", "Composer [123]", "artist-extra", "biography.txt")
+	info, err := os.Lstat(path)
+	if err != nil || !info.Mode().IsRegular() {
+		t.Fatalf("biography is not a regular file in the Classical master: %v", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(data), "Biography text") {
+		t.Fatalf("biography = %q, %v", data, err)
+	}
+}
+
+func TestAlbumInformationAudioLabels(t *testing.T) {
+	cases := []struct {
+		name   string
+		traits []string
+		master bool
+		want   string
+	}{
+		{"hires", []string{"hi-res-lossless", "lossless", "atmos", "lossy-stereo"}, true, "Audio: Hi-Res Lossless · Apple Digital Master · Dolby Atmos"},
+		{"lossless", []string{"lossless", "lossy-stereo"}, false, "Audio: Lossless"},
+		{"dolby audio", []string{"lossy-stereo", "dolby-audio"}, false, "Audio: Dolby Audio"},
+		{"aac only", []string{"lossy-stereo"}, false, "Audio: AAC only"},
+		{"unknown", nil, false, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var a ampapi.AlbumRespData
+			a.Attributes.Name = "Album"
+			a.Attributes.AudioTraits = tc.traits
+			a.Attributes.IsAppleDigitalMaster = tc.master
+			a.Attributes.EditorialNotes.Standard = "Editorial note"
+			got, err := renderAlbumInfo(&a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.want == "" {
+				if strings.Contains(got, "Audio:") {
+					t.Fatalf("unexpected format: %s", got)
+				}
+			} else if !strings.Contains(got, tc.want+"\n\nStandard description:") {
+				t.Fatalf("audio label missing or in wrong position: %s", got)
+			}
+		})
+	}
+}
+
+func TestAlbumInformationMetadataOverrides(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	var requests int
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		if req.URL.Path != "/v1/catalog/jp/albums/123" || req.URL.Query().Get("l") != "ja-JP" {
+			t.Errorf("unexpected metadata request: %s", req.URL.String())
+		}
+		body := `{"data":[{"attributes":{"name":"Japanese album","editorialNotes":{"standard":"Japanese notes"}}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	cfg := config.Default()
+	r := NewRunner(cfg)
+	current := &ampapi.AlbumRespData{}
+	current.Attributes.Name = "US album"
+	got, err := r.albumInformation("123", "us", "token", current)
+	if err != nil || got != current || requests != 0 {
+		t.Fatalf("default metadata = %v, %v; requests=%d", got, err, requests)
+	}
+	r.Config.General.MetadataStorefront = "jp"
+	r.Config.General.MetadataLanguage = "ja-JP"
+	got, err = r.albumInformation("123", "us", "token", current)
+	if err != nil || got.Attributes.Name != "Japanese album" || requests != 1 {
+		t.Fatalf("overridden metadata = %v, %v; requests=%d", got, err, requests)
+	}
+	if current.Attributes.Name != "US album" {
+		t.Fatal("playback metadata changed")
+	}
+}
+
+func TestMergeAlbumInformationAddsAudioBeforeExistingDescription(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "release-info.txt")
+	old := "Album: Album\n\nStandard description:\nKeep these notes\n\nTracks:\n\nDisc 1\n  1 Old\n"
+	if err := os.WriteFile(path, []byte(old), 0644); err != nil {
+		t.Fatal(err)
+	}
+	updated := "Album: Album\nAudio: Lossless\n\nStandard description:\nNew notes\n\nTracks:\n\nDisc 1\n  1 New\n"
+	got, err := mergeAlbumInfo(path, updated)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "Audio: Lossless\n\nStandard description:\nKeep these notes") || !strings.Contains(got, "  1 New") {
+		t.Fatalf("unexpected merged album information: %s", got)
+	}
+}
+
+func TestAlbumInformationFallsBackOnlyForUnavailableRelease(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	var requests []string
+	status := http.StatusNotFound
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req.URL.Path+"?l="+req.URL.Query().Get("l"))
+		if strings.Contains(req.URL.Path, "/jp/") {
+			return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
+		}
+		body := `{"data":[{"attributes":{"name":"Standard album"}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	cfg := config.Default()
+	cfg.General.Language = "en-US"
+	cfg.General.MetadataStorefront, cfg.General.MetadataLanguage = "jp", "ja-JP"
+	r := NewRunner(cfg)
+	current := &ampapi.AlbumRespData{}
+	current.Attributes.Name = "Existing standard album"
+	got, err := r.albumInformation("123", "us", "token", current)
+	if err != nil || got != current || len(requests) != 1 {
+		t.Fatalf("fallback = %v, %v; requests %v", got, err, requests)
+	}
+	requests = nil
+	got, err = r.albumInformation("123", "gb", "token", current)
+	if err != nil || got.Attributes.Name != "Standard album" || len(requests) != 2 || requests[1] != "/v1/catalog/us/albums/123?l=en-US" {
+		t.Fatalf("standard fallback = %v, %v; requests %v", got, err, requests)
+	}
+	requests = nil
+	status = http.StatusInternalServerError
+	if _, err := r.albumInformation("123", "us", "token", current); err == nil || len(requests) != 1 {
+		t.Fatalf("server failure should not fall back: %v; requests %v", err, requests)
+	}
+}
+
+func TestAlbumInformationBlankOverridesUseStandardStorefront(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Path != "/v1/catalog/us/albums/123" || req.URL.Query().Get("l") != "en-US" {
+			t.Errorf("unexpected standard request: %s", req.URL.String())
+		}
+		body := `{"data":[{"attributes":{"name":"Standard"}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	cfg := config.Default()
+	cfg.General.Language = "en-US"
+	got, err := NewRunner(cfg).albumInformation("123", "jp", "token", &ampapi.AlbumRespData{})
+	if err != nil || got.Attributes.Name != "Standard" {
+		t.Fatalf("standard metadata = %v, %v", got, err)
+	}
+}
+
+func TestGetURLsResolvesAlbumsWithoutDownloading(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	requests := 0
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests++
+		if req.URL.Path != "/v1/catalog/jp/albums/12345" {
+			t.Fatalf("unexpected request: %s", req.URL.Path)
+		}
+		body := `{"data":[{"relationships":{"tracks":{"data":[{"id":"111","type":"songs"},{"id":"222","type":"music-videos"},{"id":"111","type":"songs"}]}}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	r := NewRunner(config.Default())
+	got, err := r.getPublicURLs("https://music.apple.com/jp/album/test/12345", "token", true)
+	want := []string{"https://music.apple.com/jp/album/test/12345", "https://music.apple.com/jp/song/111", "https://music.apple.com/jp/music-video/222", "https://music.apple.com/jp/song/111"}
+	if err != nil || strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("album links = %v, %v", got, err)
+	}
+	got, err = r.getPublicURLs("https://music.apple.com/jp/album/test/12345?i=111", "token", true)
+	if err != nil || len(got) != 1 || got[0] != want[1] {
+		t.Fatalf("song link = %v, %v", got, err)
+	}
+	playlist := "https://music.apple.com/jp/playlist/test/pl.abc"
+	got, err = r.getPublicURLs(playlist, "token", false)
+	if err != nil || len(got) != 1 || got[0] != playlist || requests != 1 {
+		t.Fatalf("playlist link = %v, %v; requests %d", got, err, requests)
+	}
+	got, err = r.getPublicURLs("https://music.apple.com/jp/album/test/12345", "token", false)
+	if err != nil || len(got) != 1 || requests != 1 {
+		t.Fatalf("default album link = %v, %v; requests %d", got, err, requests)
+	}
+}
+
+func TestGetURLsFullPlaylistAndArtistViews(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		var body string
+		status := http.StatusOK
+		switch req.URL.Path {
+		case "/v1/catalog/us/playlists/pl.test":
+			body = `{"data":[{"relationships":{"tracks":{"data":[{"type":"songs","id":"11"},{"type":"music-videos","id":"22"},{"type":"songs","id":"11"}]}}}]}`
+		case "/v1/catalog/us/artists/12345/view/full-albums":
+			if req.URL.Query().Get("offset") == "25" {
+				body = `{"data":[{"type":"albums","id":"102"}]}`
+			} else {
+				body = `{"data":[{"type":"albums","id":"101"}],"next":"/v1/catalog/us/artists/12345/view/full-albums?offset=25"}`
+			}
+		case "/v1/catalog/us/artists/12345/view/singles":
+			body = `{"data":[{"type":"albums","id":"201"}]}`
+		default:
+			status, body = http.StatusNotFound, `{}`
+		}
+		return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	r := NewRunner(config.Default())
+	playlist := "https://music.apple.com/us/playlist/test/pl.test"
+	got, err := r.getPublicURLs(playlist, "token", true)
+	want := []string{playlist, "https://music.apple.com/us/song/11", "https://music.apple.com/us/music-video/22", "https://music.apple.com/us/song/11"}
+	if err != nil || strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("playlist URLs = %v, %v", got, err)
+	}
+	artist := "https://music.apple.com/us/artist/test/12345"
+	got, err = r.getPublicURLs(artist, "token", true)
+	want = []string{artist, "", "Albums:", "https://music.apple.com/us/album/101", "https://music.apple.com/us/album/102", "", "Singles & EPs:", "https://music.apple.com/us/album/201"}
+	if err != nil || strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("artist URLs = %v, %v", got, err)
+	}
+}
+
+func TestGetURLFullStacksWithSearch(t *testing.T) {
+	cases := []struct {
+		args, want []string
+		full       bool
+	}{
+		{[]string{"--get-url", "full", "--search", "album", "sample"}, []string{"--get-url", "--search", "album", "sample"}, true},
+		{[]string{"--search", "album", "sample", "--get-url", "full"}, []string{"--search", "album", "sample", "--get-url"}, true},
+		{[]string{"--get-url", "--search", "song", "full"}, []string{"--get-url", "--search", "song", "full"}, false},
+		{[]string{"--", "--get-url", "full"}, []string{"--", "--get-url", "full"}, false},
+	}
+	for _, tc := range cases {
+		got, full := extractGetURLFull(tc.args)
+		if full != tc.full || strings.Join(got, "|") != strings.Join(tc.want, "|") {
+			t.Errorf("extractGetURLFull(%v) = %v, %v; want %v, %v", tc.args, got, full, tc.want, tc.full)
+		}
+	}
+	r := NewRunner(config.Default())
+	r.Flags.GetURL = true
+	quality, err := r.promptForQuality(SearchResultItem{Type: "Album", Name: "Sample"}, "token")
+	if err != nil || quality != "default" {
+		t.Fatalf("get-url search prompted for quality: %q %v", quality, err)
+	}
+}
+
+func TestPlaylistSearchSupportsGetURL(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		if req.URL.Query().Get("types") != "playlists" {
+			t.Errorf("types = %q", req.URL.Query().Get("types"))
+		}
+		body := `{"results":{"playlist":{"data":[{"id":"pl.test","type":"playlists"}]}},"resources":{"playlists":{"pl.test":{"id":"pl.test","type":"playlists","attributes":{"name":"Playlist","curatorName":"Curator","url":"https://music.apple.com/us/playlist/test/pl.test"}}}}}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	results, _, err := ampapi.SearchWeb("us", "test", "playlist", "en-US", "token", 15, 0)
+	if err != nil || len(results) != 1 {
+		t.Fatalf("playlist search = %v, %v", results, err)
+	}
+	item, label, ok := topSearchItem(results[0], "us")
+	if !ok || item.Type != "Playlist" || !strings.Contains(label, "Curator") {
+		t.Fatalf("playlist result = %+v, %q, %v", item, label, ok)
+	}
+	if scope, query := parseSearchInput("playlist", []string{"test"}); scope != "playlist" || len(query) != 1 {
+		t.Fatalf("playlist scope = %q, %v", scope, query)
+	}
+}
+
+func TestArtistMetadataOverridesAndBiographyFallback(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	status := http.StatusOK
+	var requests []string
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		requests = append(requests, req.URL.Path+"?l="+req.URL.Query().Get("l"))
+		if strings.Contains(req.URL.Path, "/jp/") && status != http.StatusOK {
+			return &http.Response{StatusCode: status, Status: http.StatusText(status), Header: make(http.Header), Body: io.NopCloser(strings.NewReader("{}")), Request: req}, nil
+		}
+		body := `{"data":[{"id":"123","attributes":{"name":"日本語名","origin":"日本","artistBio":""}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	cfg := config.Default()
+	cfg.General.Storefront, cfg.General.Language = "us", "en-US"
+	cfg.General.MetadataStorefront, cfg.General.MetadataLanguage = "jp", "ja-JP"
+	r := NewRunner(cfg)
+	source := ampapi.ArtistMetadata{Name: "English Name", ArtistBio: "English biography"}
+	got, err := r.artistInformation("123", "us", "token", "", source)
+	if err != nil || got.Name != "日本語名" || got.Origin != "日本" || got.ArtistBio != "English biography" || len(requests) != 1 {
+		t.Fatalf("localized artist fallback = %+v, %v; requests=%v", got, err, requests)
+	}
+	status = http.StatusNotFound
+	got, err = r.artistInformation("123", "us", "token", "", source)
+	if err != nil || got.Name != source.Name || got.ArtistBio != source.ArtistBio {
+		t.Fatalf("missing artist fallback = %+v, %v", got, err)
+	}
+	status = http.StatusInternalServerError
+	if _, err := r.artistInformation("123", "us", "token", "", source); err == nil {
+		t.Fatal("server errors must not silently fall back")
+	}
+}
+
+func TestAlbumMetadataDescriptionFallbackPreservesLocalizedFields(t *testing.T) {
+	original := download.Client
+	t.Cleanup(func() { download.Client = original })
+	download.Client = &http.Client{Transport: searchRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		body := `{"data":[{"attributes":{"name":"日本語のアルバム"}}]}`
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(body)), Request: req}, nil
+	})}
+	cfg := config.Default()
+	cfg.General.Language = "en-US"
+	cfg.General.MetadataStorefront, cfg.General.MetadataLanguage = "jp", "ja-JP"
+	r := NewRunner(cfg)
+	originalAlbum := &ampapi.AlbumRespData{}
+	originalAlbum.Attributes.Name = "English album"
+	originalAlbum.Attributes.EditorialNotes.Standard = "English description"
+	got, err := r.albumInformation("123", "us", "token", originalAlbum)
+	if err != nil || got.Attributes.Name != "日本語のアルバム" || got.Attributes.EditorialNotes.Standard != "English description" {
+		t.Fatalf("album fallback = %+v, %v", got, err)
+	}
+	if originalAlbum.Attributes.Name != "English album" {
+		t.Fatal("source album metadata was modified")
+	}
+}
+
+func TestRefreshSkipsQualitySelectionWithoutAudio(t *testing.T) {
+	r := NewRunner(config.ConfigSet{})
+	r.Flags.Refresh = true
+	r.refreshSelection = map[string]bool{"Lyrics": true}
+	for _, kind := range []string{"Song", "Album", "Artist"} {
+		quality, err := r.promptForQuality(SearchResultItem{Type: kind}, "")
+		if err != nil || quality != "default" {
+			t.Fatalf("%s: got quality %q, error %v", kind, quality, err)
+		}
+	}
+}
+
+func TestArtistInformationOnlyRefresh(t *testing.T) {
+	r := NewRunner(config.ConfigSet{})
+	r.Flags.Refresh = true
+	r.refreshSelection = map[string]bool{"Artist information": true}
+	if !r.artistInformationOnlyRefresh() {
+		t.Fatal("artist-only refresh should avoid the album picker")
+	}
+	r.refreshSelection["Lyrics"] = true
+	if r.artistInformationOnlyRefresh() {
+		t.Fatal("lyrics refresh needs album selection")
 	}
 }

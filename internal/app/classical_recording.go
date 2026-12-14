@@ -75,17 +75,45 @@ func (r *Runner) handleClassicalRecording(raw, token string) (bool, error) {
 	if r.Flags.Select {
 		return true, fmt.Errorf("Classical recordings do not yet support --select")
 	}
-	root := r.Config.Paths.Classical
-	if root == "" {
-		root = "AM-Classical"
+	codec := "ALAC"
+	if r.Flags.Atmos {
+		codec = "ATMOS"
+	} else if r.Flags.AAC {
+		codec = "AAC"
 	}
-	quality := filepath.Base(r.audioOutputRoot())
-	dir := filepath.Join(root, forbiddenNames.ReplaceAllString(quality, "_"), forbiddenNames.ReplaceAllString(rec.Composer, "_"), forbiddenNames.ReplaceAllString(rec.WorkTitle, "_")+" ["+req.RecordingID+"]")
-	if err := createDirectory(dir); err != nil {
+	pattern := r.Config.Paths.AlbumFolder + r.Config.Paths.ClassicalRecordingFolder
+	quality, codec := r.albumFolderQuality(album, tracks[0].Resp, token, pattern, codec)
+	artistFolder := filepath.Join(r.classicalAudioOutputRoot(), forbiddenNames.ReplaceAllString(r.artistFolderName(album.Resp.Data[0]), "_"))
+	albumName := r.albumFolderName(r.Config.Paths.AlbumFolder, album.Resp.Data[0], rec.AlbumID, quality, codec)
+	albumDir, err := r.prepareAlbumFolder(artistFolder, albumName, r.Config.Paths.Versioning && !r.Flags.Refresh && !r.Flags.LyricOnly)
+	if err != nil {
+		return true, err
+	}
+	recordingPattern := strings.NewReplacer(
+		"{WorkName}", r.LimitString(rec.WorkTitle),
+		"{ComposerName}", r.LimitString(rec.Composer),
+		"{RecordingId}", req.RecordingID,
+	).Replace(r.Config.Paths.ClassicalRecordingFolder)
+	recordingName := r.albumFolderName(recordingPattern, album.Resp.Data[0], rec.AlbumID, quality, codec)
+	dir, err := r.prepareCollectionFolder(albumDir, recordingName)
+	if err != nil {
+		return true, err
+	}
+
+	masterDir := filepath.Join(r.classicalMasterRoot(), "Recordings", assetFolderName(rec.Composer, ""), assetFolderName(rec.WorkTitle, req.RecordingID))
+	if err := r.registerSharedAssetDirInRoot(dir, masterDir, r.classicalMasterRoot()); err != nil {
 		return true, err
 	}
 	if !r.Flags.LyricOnly && ((r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information")) || (r.Config.Metadata.Artwork.SaveReleaseAnimated && r.downloadCategory("Motion Artwork"))) {
-		if err := r.saveClassicalAlbumExtras(dir, req.Storefront, rec.AlbumID, req.Language); err != nil {
+		if err := r.withSharedAssets(dir, "", func(shared string) error {
+			err := r.saveClassicalAlbumExtras(shared, req.Storefront, rec.AlbumID, req.Language)
+			if shared != dir {
+				if syncErr := r.syncSharedAssets(filepath.Join(shared, "release-extra"), filepath.Join(dir, "release-extra"), true); syncErr != nil {
+					return fmt.Errorf("share Classical album extras: %w", syncErr)
+				}
+			}
+			return err
+		}); err != nil {
 			fmt.Println("Warning: Classical album extras:", err)
 		}
 	}
@@ -96,12 +124,6 @@ func (r *Runner) handleClassicalRecording(raw, token string) (bool, error) {
 		if err != nil {
 			fmt.Println("Warning: could not save cover:", err)
 		}
-	}
-	codec := "ALAC"
-	if r.Flags.Atmos {
-		codec = "ATMOS"
-	} else if r.Flags.AAC {
-		codec = "AAC"
 	}
 	for i := range tracks {
 		tracks[i].TaskNum = i + 1

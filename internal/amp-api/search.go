@@ -17,6 +17,7 @@ type WebSearchResult struct {
 	Attributes struct {
 		Name          string   `json:"name"`
 		ArtistName    string   `json:"artistName"`
+		CuratorName   string   `json:"curatorName"`
 		AlbumName     string   `json:"albumName"`
 		ReleaseDate   string   `json:"releaseDate"`
 		TrackCount    int      `json:"trackCount"`
@@ -48,6 +49,8 @@ func SearchWeb(storefront, term, scope, language, token string, limit, offset in
 		group, types = "artist", "artists"
 	case "video":
 		group, types = "music_video", "music-videos"
+	case "playlist":
+		group, types = "playlist", "playlists"
 	case "label":
 		group, types = "record_label", "record-labels"
 	default:
@@ -65,7 +68,7 @@ func SearchWeb(storefront, term, scope, language, token string, limit, offset in
 	q.Set("art[url]", "f")
 	q.Set("extend", "artistUrl")
 	q.Set("fields[albums]", "artistName,artistUrl,artwork,contentRating,editorialArtwork,editorialNotes,name,playParams,releaseDate,url,trackCount")
-	q.Set("fields[artists]", "url,name,artwork")
+	q.Set("fields[artists]", "url,name,artwork,genreNames")
 	q.Set("format[resources]", "map")
 	q.Set("include[albums]", "artists")
 	q.Set("include[music-videos]", "artists")
@@ -108,7 +111,7 @@ func SearchWeb(storefront, term, scope, language, token string, limit, offset in
 	page := payload.Results[group]
 	items := make([]WebSearchResult, 0, len(page.Data))
 	for _, ref := range page.Data {
-		if ref.Type != "songs" && ref.Type != "albums" && ref.Type != "artists" && ref.Type != "music-videos" && ref.Type != "record-labels" {
+		if ref.Type != "songs" && ref.Type != "albums" && ref.Type != "artists" && ref.Type != "music-videos" && ref.Type != "record-labels" && ref.Type != "playlists" {
 			continue
 		}
 		item, ok := payload.Resources[ref.Type][ref.ID]

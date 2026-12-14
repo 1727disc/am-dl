@@ -67,6 +67,7 @@ func (r *Runner) trackFileName(track *model.Track, quality string) string {
 
 	return strings.NewReplacer(
 		"{SongId}", track.ID,
+		"{ISRC}", track.Resp.Attributes.Isrc,
 		"{SongNumber}", fmt.Sprintf("%02d", songNumber),
 		"{ArtistName}", r.LimitString(track.Resp.Attributes.ArtistName),
 		"{SongName}", r.LimitString(track.Resp.Attributes.Name),
@@ -345,7 +346,7 @@ func (r *Runner) ripTrack(track *model.Track, token string, mediaUserToken strin
 			}
 		}
 		if r.Config.Metadata.Lyrics.Embed && res.lrc != "" {
-			lrc = res.lrc
+			lrc = lyrics.ForEmbedding(res.lrc, r.Config.Metadata.Lyrics.Format)
 		}
 	}
 	defer collectLyrics()
@@ -470,6 +471,21 @@ func releaseYear(date string) string {
 	return date[:4]
 }
 
+// stationStreamFileName renders one continuous stream, which has no per-song ISRC.
+func (r *Runner) stationStreamFileName(id, name string) string {
+	return strings.NewReplacer(
+		"{SongId}", id,
+		"{ISRC}", "",
+		"{SongNumber}", "01",
+		"{SongName}", r.LimitString(name),
+		"{DiscNumber}", "1",
+		"{TrackNumber}", "1",
+		"{Quality}", "256Kbps",
+		"{Tag}", "",
+		"{Codec}", "AAC",
+	).Replace(tagPattern(r.Config.Paths.SongFile, ""))
+}
+
 func (r *Runner) ripStation(albumId string, token string, storefront string, mediaUserToken string) error {
 	station := model.NewStation(storefront, albumId)
 	err := station.GetResp(mediaUserToken, token, r.Config.General.Language)
@@ -557,16 +573,7 @@ func (r *Runner) ripStation(albumId string, token string, storefront string, med
 			r.State.Counter.Success++
 			return nil
 		}
-		songName := strings.NewReplacer(
-			"{SongId}", station.ID,
-			"{SongNumber}", "01",
-			"{SongName}", r.LimitString(station.Name),
-			"{DiscNumber}", "1",
-			"{TrackNumber}", "1",
-			"{Quality}", "256Kbps",
-			"{Tag}", "",
-			"{Codec}", "AAC",
-		).Replace(tagPattern(r.Config.Paths.SongFile, ""))
+		songName := r.stationStreamFileName(station.ID, station.Name)
 		fmt.Println(songName)
 		trackPath := filepath.Join(playlistFolderPath, fmt.Sprintf("%s.m4a", forbiddenNames.ReplaceAllString(songName, "_")))
 		exists, _ := fileExists(trackPath)
@@ -760,25 +767,8 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 		Codec = "ALAC"
 	}
 	album.Codec = Codec
-	var singerFoldername string
+	singerFoldername := r.artistFolderName(meta.Data[0])
 	if r.Config.Paths.ArtistFolder != "" {
-		if len(meta.Data[0].Relationships.Artists.Data) > 0 {
-			singerFoldername = strings.NewReplacer(
-				"{UrlArtistName}", r.LimitString(meta.Data[0].Attributes.ArtistName),
-				"{ArtistName}", r.LimitString(meta.Data[0].Attributes.ArtistName),
-				"{ArtistId}", meta.Data[0].Relationships.Artists.Data[0].ID,
-			).Replace(r.Config.Paths.ArtistFolder)
-		} else {
-			singerFoldername = strings.NewReplacer(
-				"{UrlArtistName}", r.LimitString(meta.Data[0].Attributes.ArtistName),
-				"{ArtistName}", r.LimitString(meta.Data[0].Attributes.ArtistName),
-				"{ArtistId}", "",
-			).Replace(r.Config.Paths.ArtistFolder)
-		}
-		if strings.HasSuffix(singerFoldername, ".") {
-			singerFoldername = strings.ReplaceAll(singerFoldername, ".", "")
-		}
-		singerFoldername = strings.TrimSpace(singerFoldername)
 		fmt.Println(singerFoldername)
 	}
 	outputRoot := r.audioOutputRoot()
@@ -820,74 +810,9 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 		return err
 	}
 	album.SaveDir = singerFolder
-	var Quality string
-	if !r.Flags.LyricOnly && strings.Contains(r.Config.Paths.AlbumFolder, "Quality") {
-		if r.Flags.Atmos {
-			Quality = fmt.Sprintf("%dKbps", r.Config.Media.AtmosMax-2000)
-		} else if r.Flags.AAC && r.Config.Media.AacType == "aac-lc" {
-			Quality = "256Kbps"
-		} else {
-			manifest1, err := ampapi.GetSongResp(storefront, meta.Data[0].Relationships.Tracks.Data[0].ID, album.Language, token)
-			if err != nil {
-				fmt.Println("Failed to get manifest.\n", err)
-			} else {
-				if manifest1.Data[0].Attributes.ExtendedAssetUrls.EnhancedHls == "" {
-					Codec = "AAC"
-					Quality = "256Kbps"
-				} else {
-					needCheck := false
+	Quality, Codec := r.albumFolderQuality(album, meta.Data[0].Relationships.Tracks.Data[0], token, r.Config.Paths.AlbumFolder, Codec)
 
-					if r.Config.Media.GetM3u8Mode == "all" {
-						needCheck = true
-					} else if r.Config.Media.GetM3u8Mode == "hires" && contains(meta.Data[0].Relationships.Tracks.Data[0].Attributes.AudioTraits, "hi-res-lossless") {
-						needCheck = true
-					}
-					var EnhancedHls_m3u8 string
-					if needCheck {
-						EnhancedHls_m3u8, _ = r.checkM3u8(meta.Data[0].Relationships.Tracks.Data[0].ID, "album")
-						if strings.HasSuffix(EnhancedHls_m3u8, ".m3u8") {
-							manifest1.Data[0].Attributes.ExtendedAssetUrls.EnhancedHls = EnhancedHls_m3u8
-						}
-					}
-					_, Quality, err = r.extractMedia(manifest1.Data[0].Attributes.ExtendedAssetUrls.EnhancedHls, true)
-					if err != nil {
-						fmt.Println("Failed to extract quality from manifest.\n", err)
-					}
-				}
-			}
-		}
-	}
-	stringsToJoin := []string{}
-	if meta.Data[0].Attributes.IsAppleDigitalMaster || meta.Data[0].Attributes.IsMasteredForItunes {
-		if r.Config.Paths.AppleMaster != "" {
-			stringsToJoin = append(stringsToJoin, r.Config.Paths.AppleMaster)
-		}
-	}
-	if meta.Data[0].Attributes.ContentRating == "explicit" {
-		if r.Config.Paths.Explicit != "" {
-			stringsToJoin = append(stringsToJoin, r.Config.Paths.Explicit)
-		}
-	}
-	if meta.Data[0].Attributes.ContentRating == "clean" {
-		if r.Config.Paths.Clean != "" {
-			stringsToJoin = append(stringsToJoin, r.Config.Paths.Clean)
-		}
-	}
-	Tag_string := strings.Join(stringsToJoin, " ")
-	var albumFolderName string
-	albumFolderName = strings.NewReplacer(
-		"{ReleaseDate}", meta.Data[0].Attributes.ReleaseDate,
-		"{ReleaseYear}", releaseYear(meta.Data[0].Attributes.ReleaseDate),
-		"{ArtistName}", r.LimitString(meta.Data[0].Attributes.ArtistName),
-		"{AlbumName}", r.LimitString(meta.Data[0].Attributes.Name),
-		"{UPC}", meta.Data[0].Attributes.Upc,
-		"{RecordLabel}", meta.Data[0].Attributes.RecordLabel,
-		"{Copyright}", meta.Data[0].Attributes.Copyright,
-		"{AlbumId}", albumId,
-		"{Quality}", Quality,
-		"{Codec}", Codec,
-		"{Tag}", Tag_string,
-	).Replace(tagPattern(r.Config.Paths.AlbumFolder, Tag_string))
+	albumFolderName := r.albumFolderName(r.Config.Paths.AlbumFolder, meta.Data[0], albumId, Quality, Codec)
 
 	albumFolderPath, err := r.prepareAlbumFolder(singerFolder, albumFolderName, r.Config.Paths.Versioning && !r.Flags.Refresh && !r.Flags.LyricOnly && urlArg_i == "")
 	if err != nil {
@@ -915,8 +840,12 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 	}
 	if !r.Flags.LyricOnly && r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information") {
 		if err := r.withSharedAssets(albumFolderPath, "release-extra", func(dir string) error {
+			info, err := r.albumInformation(albumId, storefront, token, &meta.Data[0])
+			if err != nil {
+				return err
+			}
 			if r.wantsRefresh("Album information") {
-				content, err := renderAlbumInfo(&meta.Data[0])
+				content, err := renderAlbumInfo(info)
 				if err != nil {
 					return err
 				}
@@ -926,7 +855,7 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 				}
 				return writeChangedAsset(filepath.Join(extra, "release-info.txt"), []byte(content))
 			}
-			return saveFullAlbumInfo(dir, &meta.Data[0])
+			return saveFullAlbumInfo(dir, info)
 		}); err != nil {
 			fmt.Printf("Failed to save album information: %v\n", err)
 		}

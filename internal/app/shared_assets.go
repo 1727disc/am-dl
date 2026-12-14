@@ -103,7 +103,7 @@ func assetFolderName(name, id string) string {
 		digest := sha256.Sum256([]byte(id))
 		id = fmt.Sprintf("%x", digest[:12])
 	}
-	// Leave room for filename suffixes, including the TTML variant identifier.
+	// Leave room for filename suffixes, including the lyric variant identifier.
 	maxNameBytes := 210
 	if id != "" && id != "." && id != ".." {
 		maxNameBytes -= len(id) + 3
@@ -128,11 +128,15 @@ func pathWithin(root, path string) bool {
 }
 
 func (r *Runner) registerSharedAssetDir(local, master string) error {
+	return r.registerSharedAssetDirInRoot(local, master, r.Config.Paths.Master)
+}
+
+func (r *Runner) registerSharedAssetDirInRoot(local, master, root string) error {
 	if !r.Config.Paths.Symlinking {
 		return nil
 	}
-	if strings.TrimSpace(r.Config.Paths.Master) == "" {
-		return fmt.Errorf("paths.master must be set when symlinking is enabled")
+	if strings.TrimSpace(root) == "" {
+		return fmt.Errorf("shared master folder must be set when symlinking is enabled")
 	}
 	local, err := filepath.Abs(local)
 	if err != nil {
@@ -142,7 +146,7 @@ func (r *Runner) registerSharedAssetDir(local, master string) error {
 	if err != nil {
 		return err
 	}
-	root, err := filepath.Abs(r.Config.Paths.Master)
+	root, err = filepath.Abs(root)
 	if err != nil {
 		return err
 	}
@@ -305,21 +309,22 @@ func (r *Runner) syncSharedAssets(source, destination string, recursive bool) er
 	return nil
 }
 
-func (r *Runner) sharedLyricsPath(local string, track *model.Track) (string, bool, error) {
+func (r *Runner) sharedLyricsPath(local string, track *model.Track, format string) (string, bool, error) {
 	master, shared, err := r.sharedAssetDir(local)
 	if err != nil || !shared {
 		return "", shared, err
 	}
 	key := sha256.Sum256([]byte(track.ID + "\x00" + track.Storefront + "\x00" + r.Config.General.Language + "\x00" + r.Config.Metadata.Lyrics.Type + "\x00" + r.Config.Metadata.Lyrics.Extra))
-	name := fmt.Sprintf("%s [%x].ttml", assetFolderName(track.Resp.Attributes.Name, track.ID), key[:6])
+	format = strings.ToLower(format)
+	if format != "ttml" && format != "lrc" && format != "txt" {
+		return "", false, fmt.Errorf("unsupported lyrics format %q", format)
+	}
+	name := fmt.Sprintf("%s [%x].%s", assetFolderName(track.Resp.Attributes.Name, track.ID), key[:6], format)
 	return filepath.Join(master, "Lyrics", name), true, nil
 }
 
 func (r *Runner) cachedSharedLyrics(local string, track *model.Track) (string, bool, error) {
-	if !strings.EqualFold(r.Config.Metadata.Lyrics.Format, "ttml") {
-		return "", false, nil
-	}
-	path, shared, err := r.sharedLyricsPath(local, track)
+	path, shared, err := r.sharedLyricsPath(local, track, r.Config.Metadata.Lyrics.Format)
 	if err != nil || !shared {
 		return "", false, err
 	}

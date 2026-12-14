@@ -161,8 +161,8 @@ func (r *Runner) getCover(url string, out *os.File) error {
 
 func (r *Runner) writeLyrics(sanAlbumFolder, filename string, lrc string, track *model.Track) error {
 	lyricspath := filepath.Join(sanAlbumFolder, filename)
-	if strings.EqualFold(filepath.Ext(filename), ".ttml") {
-		masterPath, shared, err := r.sharedLyricsPath(sanAlbumFolder, track)
+	if ext := strings.ToLower(filepath.Ext(filename)); ext == ".ttml" || ext == ".lrc" || ext == ".txt" {
+		masterPath, shared, err := r.sharedLyricsPath(sanAlbumFolder, track, strings.TrimPrefix(ext, "."))
 		if err != nil {
 			return err
 		}
@@ -701,7 +701,6 @@ func (r *Runner) extractMedia(b string, more_mode bool) (string, string, error) 
 		fmt.Printf("Dolby Audio     : %s\n", formatAvailability(hasDolbyAudio, dolbyAudioQuality))
 		fmt.Println("------------------------")
 
-		fmt.Printf("%+v\n", r.Config)
 		fmt.Println("===== SELECTOR =====")
 		for _, variant := range master.Variants {
 			fmt.Printf("Codec=%q Audio=%q AvgBW=%d BW=%d\n",

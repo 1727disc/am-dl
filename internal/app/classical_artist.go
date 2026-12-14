@@ -25,7 +25,6 @@ func (r *Runner) saveClassicalArtistBiography(storefront, id, name string) error
 	}
 	u := &url.URL{Scheme: "https", Host: "classical.music.apple.com", Path: "/api/classical/v10/query/view/" + storefront + "/artist/" + id}
 	q := u.Query()
-	q.Set("platform", "web")
 	if r.Config.General.Language != "" {
 		q.Set("l", r.Config.General.Language)
 	}
@@ -91,15 +90,12 @@ func (r *Runner) saveClassicalArtistBiography(storefront, id, name string) error
 	if len(lines) == 0 {
 		return nil
 	}
-	root := r.Config.Paths.Classical
-	if root == "" {
-		root = "AM-Classical"
-	}
-	dir := filepath.Join(root, "Artists", assetFolderName(r.LimitString(name), id), "artist-extra")
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	artistDir := filepath.Join(r.classicalMasterRoot(), "Artists", assetFolderName(r.LimitString(name), id))
+	extraDir := filepath.Join(artistDir, "artist-extra")
+	if err := os.MkdirAll(extraDir, 0755); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "biography.txt")
+	path := filepath.Join(extraDir, "biography.txt")
 	content := []byte(strings.Join(lines, "\n") + "\n")
 	if r.wantsRefresh("Artist information") {
 		return writeChangedAsset(path, content)

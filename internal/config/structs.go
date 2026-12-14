@@ -18,6 +18,8 @@ type GeneralConfig struct {
 	MediaUserToken     string `koanf:"media-user-token"`
 	AuthorizationToken string `koanf:"authorization-token"`
 	Language           string `koanf:"language"`
+	MetadataStorefront string `koanf:"metadata-storefront"`
+	MetadataLanguage   string `koanf:"metadata-language"`
 	Proxy              string `koanf:"proxy"`
 	LiteServer         string `koanf:"lite-server"`
 	MaxMemoryLimit     int    `koanf:"max-memory-limit"`
@@ -42,23 +44,27 @@ type MVConfig struct {
 
 // PathsConfig holds destination folder paths and naming templates for downloaded content.
 type PathsConfig struct {
-	Classical      string `koanf:"classical"`
-	Symlinking     bool   `koanf:"symlinking"`
-	Versioning     bool   `koanf:"versioning"`
-	LabelFolders   bool   `koanf:"label-folders"`
-	Master         string `koanf:"master"`
-	Alac           string `koanf:"alac"`
-	Surround       string `koanf:"surround"`
-	Aac            string `koanf:"aac"`
-	MV             string `koanf:"mv"`
-	AlbumFolder    string `koanf:"album-folder"`
-	PlaylistFolder string `koanf:"playlist-folder"`
-	ArtistFolder   string `koanf:"artist-folder"`
-	SongFile       string `koanf:"song-file"`
-	LimitMax       int    `koanf:"limit-max"`
-	Explicit       string `koanf:"explicit"`
-	Clean          string `koanf:"clean"`
-	AppleMaster    string `koanf:"apple-master"`
+	ClassicalMaster          string `koanf:"classical-master"`
+	ClassicalAlac            string `koanf:"classical-alac"`
+	ClassicalSurround        string `koanf:"classical-surround"`
+	ClassicalAac             string `koanf:"classical-aac"`
+	ClassicalRecordingFolder string `koanf:"classical-recording-folder"`
+	Symlinking               bool   `koanf:"symlinking"`
+	Versioning               bool   `koanf:"versioning"`
+	LabelFolders             bool   `koanf:"label-folders"`
+	Master                   string `koanf:"master"`
+	Alac                     string `koanf:"alac"`
+	Surround                 string `koanf:"surround"`
+	Aac                      string `koanf:"aac"`
+	MV                       string `koanf:"mv"`
+	AlbumFolder              string `koanf:"album-folder"`
+	PlaylistFolder           string `koanf:"playlist-folder"`
+	ArtistFolder             string `koanf:"artist-folder"`
+	SongFile                 string `koanf:"song-file"`
+	LimitMax                 int    `koanf:"limit-max"`
+	Explicit                 string `koanf:"explicit"`
+	Clean                    string `koanf:"clean"`
+	AppleMaster              string `koanf:"apple-master"`
 }
 
 // MetadataConfig holds lyrics, artwork, and tags configurations.

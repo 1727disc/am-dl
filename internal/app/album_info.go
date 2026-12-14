@@ -2,6 +2,7 @@ package app
 
 import (
 	ampapi "amdl/internal/amp-api"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,6 +53,27 @@ func renderAlbumInfo(album *ampapi.AlbumRespData) (string, error) {
 	}
 	if complete {
 		lines = append(lines, "Album length: "+albumDuration(total))
+	}
+	var formats []string
+	if contains(a.AudioTraits, "hi-res-lossless") {
+		formats = append(formats, "Hi-Res Lossless")
+	} else if contains(a.AudioTraits, "lossless") {
+		formats = append(formats, "Lossless")
+	}
+	if a.IsAppleDigitalMaster || a.IsMasteredForItunes {
+		formats = append(formats, "Apple Digital Master")
+	}
+	if contains(a.AudioTraits, "atmos") {
+		formats = append(formats, "Dolby Atmos")
+	}
+	if contains(a.AudioTraits, "dolby-audio") || contains(a.AudioTraits, "ac3") {
+		formats = append(formats, "Dolby Audio")
+	}
+	if len(a.AudioTraits) == 1 && a.AudioTraits[0] == "lossy-stereo" {
+		formats = append(formats, "AAC only")
+	}
+	if len(formats) > 0 {
+		lines = append(lines, "Audio: "+strings.Join(formats, " · "))
 	}
 	short := strings.TrimSpace(a.EditorialNotes.Short)
 	if short == "" {
@@ -106,6 +128,68 @@ func renderAlbumInfo(album *ampapi.AlbumRespData) (string, error) {
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
+// albumInformation applies optional storefront/language overrides only to the
+// saved information, keeping the playback and track metadata flow unchanged.
+func (r *Runner) albumInformation(id, storefront, token string, current *ampapi.AlbumRespData) (*ampapi.AlbumRespData, error) {
+	standardRegion, standardLanguage := r.Config.General.Storefront, r.Config.General.Language
+	region, language := standardRegion, standardLanguage
+	if r.Config.General.MetadataStorefront != "" {
+		region = r.Config.General.MetadataStorefront
+	}
+	if r.Config.General.MetadataLanguage != "" {
+		language = r.Config.General.MetadataLanguage
+	}
+	standard := func() (*ampapi.AlbumRespData, error) {
+		if storefront == standardRegion {
+			return current, nil
+		}
+		response, err := ampapi.GetAlbumResp(standardRegion, id, standardLanguage, token)
+		if err != nil {
+			return nil, fmt.Errorf("album information from standard storefront %s: %w", standardRegion, err)
+		}
+		return &response.Data[0], nil
+	}
+	var selected *ampapi.AlbumRespData
+	var err error
+	if region == storefront && language == standardLanguage {
+		selected = current
+	} else {
+		var response *ampapi.AlbumResp
+		response, err = ampapi.GetAlbumResp(region, id, language, token)
+		if err == nil {
+			selected = &response.Data[0]
+		}
+	}
+	if err != nil {
+		if errors.Is(err, ampapi.ErrAlbumNotFound) && (region != standardRegion || language != standardLanguage) {
+			fmt.Printf("Album information unavailable in %s; using the standard storefront and language.\n", region)
+			return standard()
+		}
+		return nil, fmt.Errorf("album information from storefront %s: %w", region, err)
+	}
+	hasDescription := func(a *ampapi.AlbumRespData) bool {
+		return strings.TrimSpace(a.Attributes.EditorialNotes.Short) != "" || strings.TrimSpace(a.Attributes.EditorialNotes.Standard) != "" || strings.TrimSpace(a.Attributes.PlainEditorialNotes.Short) != "" || strings.TrimSpace(a.Attributes.PlainEditorialNotes.Standard) != ""
+	}
+	if (region != standardRegion || language != standardLanguage) && !hasDescription(selected) {
+		fallback, err := standard()
+		if err != nil {
+			return nil, err
+		}
+		if hasDescription(fallback) {
+			fmt.Println("Album description unavailable for the requested metadata settings; using the standard storefront and language for the description.")
+			copy := *selected
+			copy.Attributes.EditorialNotes = fallback.Attributes.EditorialNotes
+			copy.Attributes.PlainEditorialNotes = fallback.Attributes.PlainEditorialNotes
+			selected = &copy
+		} else {
+			fmt.Println("Album description unavailable in both the requested and standard metadata settings.")
+		}
+	} else if !hasDescription(selected) {
+		fmt.Println("No album description available in the standard storefront and language.")
+	}
+	return selected, nil
+}
+
 // writeAlbumInfoAtomic avoids leaving a partial file if writing fails.
 func writeAlbumInfoAtomic(path string, content []byte) error {
 	f, err := os.CreateTemp(filepath.Dir(path), ".release-info-*")
@@ -149,7 +233,26 @@ func mergeAlbumInfo(outputPath, rendered string) (string, error) {
 			return "", fmt.Errorf("existing %s contains unrecognized text in its track section; preserve it and rename it before updating", filepath.Base(outputPath))
 		}
 	}
-	return old[:pos] + rendered[newPos:], nil
+	header := old[:pos]
+	newHeader := rendered[:newPos]
+	// Preserve existing notes and user edits while adding the newly supported
+	// audio line to older generated files that do not already contain it.
+	if !strings.HasPrefix(header, "Audio: ") && !strings.Contains(header, "\nAudio: ") {
+		for _, line := range strings.Split(newHeader, "\n") {
+			if !strings.HasPrefix(line, "Audio: ") {
+				continue
+			}
+			insert := len(header)
+			for _, marker := range []string{"\n\nShort description:", "\n\nStandard description:"} {
+				if i := strings.Index(header, marker); i >= 0 && i < insert {
+					insert = i
+				}
+			}
+			header = header[:insert] + "\n" + line + header[insert:]
+			break
+		}
+	}
+	return header + rendered[newPos:], nil
 }
 
 func saveFullAlbumInfo(dir string, album *ampapi.AlbumRespData) error {

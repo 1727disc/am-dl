@@ -26,6 +26,9 @@ func TestDefaultConfig(t *testing.T) {
 	if cfg.Media.MV.AudioType != "atmos" {
 		t.Errorf("Media.MV.AudioType = %q, want 'atmos'", cfg.Media.MV.AudioType)
 	}
+	if cfg.Paths.ClassicalRecordingFolder != "{WorkName} [{RecordingId}]" {
+		t.Errorf("ClassicalRecordingFolder = %q", cfg.Paths.ClassicalRecordingFolder)
+	}
 	if cfg.Paths.Alac != "AM-Lossless" {
 		t.Errorf("Paths.Alac = %q, want 'AM-Lossless'", cfg.Paths.Alac)
 	}
@@ -452,5 +455,67 @@ func TestCustomConfigMissingDoesNotAutoCreate(t *testing.T) {
 
 	if _, statErr := os.Stat(customFile); !os.IsNotExist(statErr) {
 		t.Errorf("Custom config file %s should not have been created", customFile)
+	}
+}
+
+func TestAlbumMetadataOverridesConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := "general:\n  storefront: us\n  language: en-US\n  metadata-storefront: JP\n  metadata-language: ja-JP\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(LoadOptions{ConfigFile: path, DisableMissingWarnings: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.General.Storefront != "us" || cfg.General.Language != "en-US" || cfg.General.MetadataStorefront != "jp" || cfg.General.MetadataLanguage != "ja-JP" {
+		t.Fatalf("unexpected metadata settings: %+v", cfg.General)
+	}
+	cfg.General.MetadataStorefront = "invalid"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected invalid metadata storefront to be rejected")
+	}
+}
+
+func TestLoadClassicalCodecPathOverrides(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "custom.yaml")
+	content := "paths:\n  classical: Music/Classical\n  classical-alac: Lossless\n  classical-surround: Surround\n  classical-aac: /tmp/MyAAC\n  classical-recording-folder: '{WorkName} - {RecordingId}'\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(LoadOptions{ConfigFile: path, DisableMissingWarnings: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Paths.ClassicalAlac != "Lossless" || cfg.Paths.ClassicalSurround != "Surround" || cfg.Paths.ClassicalAac != "/tmp/MyAAC" || cfg.Paths.ClassicalRecordingFolder != "{WorkName} - {RecordingId}" {
+		t.Fatalf("Classical codec settings not loaded: %+v", cfg.Paths)
+	}
+}
+
+func TestClassicalMasterLegacyCompatibility(t *testing.T) {
+	for _, tc := range []struct{ name, user, want string }{
+		{"legacy key overrides template", "paths:\n  classical: OldMaster\n", "OldMaster"},
+		{"new key", "paths:\n  classical-master: NewMaster\n", "NewMaster"},
+		{"new key wins when both exist", "paths:\n  classical: OldMaster\n  classical-master: NewMaster\n", "NewMaster"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			user := filepath.Join(dir, "config.yaml")
+			example := filepath.Join(dir, "example.yaml")
+			if err := os.WriteFile(user, []byte(tc.user), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(example, []byte("paths:\n  classical-master: AM-Classical\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(LoadOptions{ConfigFile: user, ExampleFile: example, DisableMissingWarnings: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Paths.ClassicalMaster != tc.want {
+				t.Fatalf("got %q, want %q", cfg.Paths.ClassicalMaster, tc.want)
+			}
+		})
 	}
 }

@@ -191,6 +191,10 @@ func Load(opts LoadOptions) (*Config, error) {
 		return nil, fmt.Errorf("unmarshal config: %w", err)
 	}
 	// Backward compatibility fallback for migrated config keys
+	// A legacy user value must win over the new key's example-file default.
+	if userK != nil && !userK.Exists("paths.classical-master") && userK.Exists("paths.classical") {
+		cfg.Paths.ClassicalMaster = userK.String("paths.classical")
+	}
 	hasUserOrExample := func(key string) bool {
 		if userFileExists && userK != nil && userK.Exists(key) {
 			return true
@@ -269,6 +273,11 @@ func (c *Config) Validate() error {
 	c.General.Storefront = strings.ToLower(strings.TrimSpace(c.General.Storefront))
 	if len(c.General.Storefront) != 2 {
 		c.General.Storefront = "us"
+	}
+	c.General.MetadataStorefront = strings.ToLower(strings.TrimSpace(c.General.MetadataStorefront))
+	c.General.MetadataLanguage = strings.TrimSpace(c.General.MetadataLanguage)
+	if s := c.General.MetadataStorefront; s != "" && (len(s) != 2 || s[0] < 'a' || s[0] > 'z' || s[1] < 'a' || s[1] > 'z') {
+		return errors.New("general.metadata-storefront must be a two-letter storefront code or empty")
 	}
 	if c.General.MaxMemoryLimit == 0 {
 		c.General.MaxMemoryLimit = 256

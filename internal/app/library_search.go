@@ -2,6 +2,7 @@ package app
 
 import (
 	ampapi "amdl/internal/amp-api"
+	"amdl/internal/terminalui"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,14 +25,14 @@ func (r *Runner) searchLibrary(args []string, token string) (string, error) {
 	if scope == "" {
 		options := []string{"Recently Added", "Playlists", "Songs", "Albums"}
 		var choice int
-		if err := survey.AskOne(&survey.Select{Message: "Browse your library:", Options: options}, &choice); err != nil {
+		if err := terminalui.AskOne(&survey.Select{Message: "Browse your library:", Options: options}, &choice); err != nil {
 			return "", nil
 		}
 		scope = []string{"recent", "playlist", "song", "album"}[choice]
 	}
 	query := strings.TrimSpace(strings.Join(args, " "))
 	if scope != "recent" && query == "" {
-		if err := survey.AskOne(&survey.Input{Message: "Search your library:"}, &query); err != nil {
+		if err := terminalui.AskOne(&survey.Input{Message: "Search your library:"}, &query); err != nil {
 			return "", nil
 		}
 		query = strings.TrimSpace(query)
@@ -77,7 +78,7 @@ func (r *Runner) searchLibrary(args []string, token string) (string, error) {
 			return "", nil
 		}
 		var choice int
-		if err := survey.AskOne(&survey.Select{Message: "Select a library item:", Options: labels, PageSize: 15}, &choice); err != nil {
+		if err := terminalui.AskOne(&survey.Select{Message: "Select a library item:", Options: labels, PageSize: 15}, &choice); err != nil {
 			return "", nil
 		}
 		if offset > 0 && choice == 0 {
@@ -92,6 +93,20 @@ func (r *Runner) searchLibrary(args []string, token string) (string, error) {
 			choice--
 		}
 		selected := items[choice]
+		if r.Flags.GetURL {
+			kind, id, err := ampapi.ResolveLibraryCatalog(selected, token, r.Config.General.MediaUserToken)
+			if errors.Is(err, ampapi.ErrNoLibraryCatalog) {
+				return "", fmt.Errorf("this private library item has no public Apple Music catalog URL")
+			}
+			if err != nil {
+				return "", err
+			}
+			path := map[string]string{"albums": "album", "songs": "song", "playlists": "playlist"}[kind]
+			if path == "" {
+				return "", fmt.Errorf("unsupported catalog type %q", kind)
+			}
+			return fmt.Sprintf("https://music.apple.com/%s/%s/%s", r.Config.General.Storefront, path, id), nil
+		}
 		// A library collection may contain private uploads and cannot be replaced
 		// with a catalog URL without losing entries or playlist order.
 		if selected.Type == "library-playlists" || selected.Type == "library-albums" {

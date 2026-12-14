@@ -23,7 +23,7 @@ func Get(songId, lrcType, language, lrcFormat, liteServer, lrcExtra string) (str
 		return "", err
 	}
 
-	if lrcType == "plain" {
+	if lrcType == "plain" || lrcFormat == "txt" {
 		if lrcFormat == "ttml" {
 			return plainTTML(ttml)
 		}
@@ -44,6 +44,20 @@ func Get(songId, lrcType, language, lrcFormat, liteServer, lrcExtra string) (str
 	}
 
 	return lrc, nil
+}
+
+// ForEmbedding renders TXT lyrics as a single slash-separated metadata value.
+func ForEmbedding(text, format string) string {
+	if format != "txt" {
+		return text
+	}
+	var lines []string
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\r\n", "\n"), "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(lines, line)
+		}
+	}
+	return strings.Join(lines, " / ")
 }
 
 func getSongLyrics(songId string, liteServer string, lrcType string, language string) (string, error) {

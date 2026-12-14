@@ -38,6 +38,61 @@ func writeFileIfAbsent(path string, content []byte) error {
 	return nil
 }
 
+// artistInformation uses metadata overrides for text and falls back only when
+// the artist or biography is missing; artwork remains tied to its source.
+func (r *Runner) artistInformation(id, sourceStorefront, token, mediaUserToken string, source ampapi.ArtistMetadata) (ampapi.ArtistMetadata, error) {
+	standardRegion, standardLanguage := r.Config.General.Storefront, r.Config.General.Language
+	region, language := standardRegion, standardLanguage
+	if r.Config.General.MetadataStorefront != "" {
+		region = r.Config.General.MetadataStorefront
+	}
+	if r.Config.General.MetadataLanguage != "" {
+		language = r.Config.General.MetadataLanguage
+	}
+	standard := func() (ampapi.ArtistMetadata, error) {
+		if sourceStorefront == standardRegion {
+			return source, nil
+		}
+		return ampapi.GetArtistMetadata(standardRegion, id, standardLanguage, token, mediaUserToken)
+	}
+	if region == standardRegion && language == standardLanguage {
+		info, err := standard()
+		if err == nil && strings.TrimSpace(info.ArtistBio) == "" {
+			fmt.Println("No artist biography available in the standard storefront and language.")
+		}
+		return info, err
+	}
+	var selected ampapi.ArtistMetadata
+	var err error
+	if region == sourceStorefront && language == standardLanguage {
+		selected = source
+	} else {
+		selected, err = ampapi.GetArtistMetadata(region, id, language, token, mediaUserToken)
+	}
+	if err != nil && !errors.Is(err, ampapi.ErrArtistNotFound) {
+		return selected, err
+	}
+	if err == nil && strings.TrimSpace(selected.ArtistBio) != "" {
+		return selected, nil
+	}
+	missingArtist := errors.Is(err, ampapi.ErrArtistNotFound)
+	fallback, fallbackErr := standard()
+	if fallbackErr != nil {
+		return selected, fmt.Errorf("standard artist metadata: %w", fallbackErr)
+	}
+	if missingArtist {
+		fmt.Printf("Artist information unavailable in %s; using the standard storefront and language.\n", region)
+		return fallback, nil
+	}
+	if strings.TrimSpace(fallback.ArtistBio) != "" {
+		fmt.Printf("Artist biography unavailable for the requested metadata settings; using the standard storefront and language for the biography.\n")
+		selected.ArtistBio = fallback.ArtistBio
+	} else {
+		fmt.Println("Artist biography unavailable in both the requested and standard metadata settings.")
+	}
+	return selected, nil
+}
+
 func (r *Runner) saveArtistDetails(artistDir, storefront, artistID, token, mediaUserToken string) error {
 	cfg := r.Config.Metadata.Artwork
 	dir := filepath.Join(artistDir, "artist-extra")
@@ -61,6 +116,14 @@ func (r *Runner) saveArtistDetails(artistDir, storefront, artistID, token, media
 		return err
 	}
 	var failures []error
+	info := artist
+	if checkInfo {
+		info, err = r.artistInformation(artistID, storefront, token, mediaUserToken, artist)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("artist information: %w", err))
+			checkInfo = false
+		}
+	}
 	if checkInfo {
 		logo := artist.EditorialArtwork.Logo
 		if err := r.saveArtistLogo(dir, logo.URL, logo.Width, logo.Height); err != nil {
@@ -91,6 +154,7 @@ func (r *Runner) saveArtistDetails(artistDir, storefront, artistID, token, media
 			r.artistInfoAttempts = make(map[artistVideoAttempt]bool)
 		}
 		r.artistInfoAttempts[videoKey] = true
+		artist = info
 		if artist.KeyColor != "" {
 			colors, err := json.MarshalIndent(struct {
 				KeyColor string `json:"keyColor"`
