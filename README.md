@@ -8,7 +8,7 @@ This command-line tool downloads albums, songs, playlists, stations and music vi
 
 ## Hiro branch
 
-This branch includes an experimental [Hiro integration](internal/hiro_bridge/README.md).
+This branch includes an experimental integration of [Hiro](https://github.com/SyngUp/Hiro).
 From a source checkout, it can use an interactive Hiro login instead of a
 running wrapper for the supported audio and video paths. It caches account
 state locally; never commit or share that state or device credentials.
@@ -627,6 +627,7 @@ Release binaries self-update from the repository that built them, so a fork's re
 ## Credits
 
 - **Sorrow** created the original script.
+- **WorldObservationLog** and the contributors to [Hiro](https://github.com/SyngUp/Hiro) created the vendored authentication and playback components.
 - **WorldObservationLog** created [wrapper / wrapper-lite](https://github.com/WorldObservationLog/wrapper), used as the backend decryption service.
 - **Sendy McSenderson** contributed the streaming download-and-decrypt implementation.
 - [go-mp4tag](https://github.com/itouakirai/go-mp4tag) writes station MP4 metadata.
