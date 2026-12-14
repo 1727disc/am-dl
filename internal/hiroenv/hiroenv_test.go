@@ -1,6 +1,9 @@
 package hiroenv
 
 import (
+	"archive/tar"
+	"bytes"
+	"compress/gzip"
 	"os"
 	"path/filepath"
 	"testing"
@@ -44,5 +47,50 @@ func TestExplicitStateReportsMissingBridge(t *testing.T) {
 	t.Setenv("AMDL_HIRO_BRIDGE", filepath.Join(t.TempDir(), "missing.py"))
 	if err := Activate(); err == nil {
 		t.Fatal("expected an error for a missing bridge")
+	}
+}
+
+func TestInstallEmbeddedBridgePreservesState(t *testing.T) {
+	dir := t.TempDir()
+	state := filepath.Join(dir, "state")
+	if err := os.Mkdir(state, 0700); err != nil {
+		t.Fatal(err)
+	}
+	session := filepath.Join(state, "session.json")
+	if err := os.WriteFile(session, []byte("existing"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := installBridge(dir); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"bridge.py", "requirements.lock", "vendor/hiro/live.py", "vendor/hiro/__init__.py", "vendor/kotone/__init__.py", "vendor/kotone/LICENSE"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(session)
+	if err != nil || string(data) != "existing" {
+		t.Fatal("saved state changed")
+	}
+}
+
+func TestExtractRuntimeRejectsTraversal(t *testing.T) {
+	var data bytes.Buffer
+	gz := gzip.NewWriter(&data)
+	tw := tar.NewWriter(gz)
+	if err := tw.WriteHeader(&tar.Header{Name: "../escape", Mode: 0600, Size: 1}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tw.Write([]byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := extractRuntime(&data, t.TempDir()); err == nil {
+		t.Fatal("accepted path traversal")
 	}
 }

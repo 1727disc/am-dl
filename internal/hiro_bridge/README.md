@@ -4,30 +4,20 @@ This is a proof of concept for using the vendored Hiro account and license code
 with the downloader's FairPlay audio pipeline. The existing Go downloader still
 handles media. Hiro is AGPL-3.0-only; its license is in `LICENSE.hiro`.
 
-From the repository root, install the bridge dependencies into a local virtual
-environment (or use an existing environment containing the dependencies listed
-in `hiro-pyproject.toml`):
+From a source checkout, run `go run . --hiro-setup`. In a precompiled Hiro
+release run the executable with `--hiro-setup`; the first interactive download
+or search also starts setup automatically when no session exists. Setup creates
+a virtual environment and installs the pinned Python dependencies. On macOS,
+Windows and glibc Linux (x86-64 or ARM64), it downloads a checksum-verified
+Python runtime if a suitable local Python is unavailable. Android needs a
+compatible Python installation. Internet access is required for dependencies.
 
-```sh
-python3 -m venv internal/hiro_bridge/.venv
-internal/hiro_bridge/.venv/bin/pip install 'cryptography>=41' 'httpx[http2]>=0.27' 'loguru>=0.7' 'kotone @ git+https://github.com/SyngUp/Kotone.git'
-```
-
-`requirements.lock` records the exact packages installed in the local
-environment. See `DEPENDENCIES.md` for the dependency inventory and remaining
-integration work.
-
-Set up the device and log in interactively once, from the downloader directory
-(source checkout):
-
-```sh
-go run . --hiro-setup
-```
-
-In a precompiled Hiro bundle, use `./amdl --hiro-setup` instead (on Windows,
-`amdl.exe --hiro-setup`). Keep the `internal/hiro_bridge` directory next to the
-executable and install the Python environment as above. A system Python 3.10+
-and the Python dependencies are required; the ZIP does not bundle Python.
+The standalone executable embeds the bridge; no separate bridge directory or
+Git installation is needed. The bundled `kotone` package is MIT licensed; its
+license is in `vendor/kotone/LICENSE`. For source checkouts, state and the Python
+environment live in this directory. For a standalone executable, they live in
+the user's configuration directory under `am-dl/hiro`. The environment overrides
+below continue to work.
 
 The command prompts for your email, password and, when required, a two-factor
 code. It reuses an existing device profile. Run the downloader normally from

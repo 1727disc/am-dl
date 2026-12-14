@@ -43,8 +43,13 @@ jobs:
           TAG="v${VERSION}"
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           if git ls-remote --exit-code --tags origin "refs/tags/${TAG}" > /dev/null; then
-            echo "Tag ${TAG} already exists; nothing to release."
-            echo "release=false" >> "$GITHUB_OUTPUT"
+            if [[ "$GITHUB_REF_NAME" == "hiro" && "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+              echo "Manually replacing Hiro release ${TAG}."
+              echo "release=true" >> "$GITHUB_OUTPUT"
+            else
+              echo "Tag ${TAG} already exists; nothing to release."
+              echo "release=false" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "Tag ${TAG} not found; releasing."
             echo "release=true" >> "$GITHUB_OUTPUT"
@@ -174,6 +179,12 @@ jobs:
           sha256sum amdl_* > checksums.txt
           cat checksums.txt
 
+      - name: Move Hiro tag for a manually requested replacement
+        if: github.ref == 'refs/heads/hiro' && github.event_name == 'workflow_dispatch'
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+        run: git push --force origin "${GITHUB_SHA}:refs/tags/${TAG}"
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -182,6 +193,7 @@ jobs:
           tag_name: ${{ needs.check.outputs.tag }}
           target_commitish: ${{ github.sha }}
           files: release-assets/*
+          overwrite_files: true
           generate_release_notes: true
           draft: false
           prerelease: ${{ needs.check.outputs.prerelease == 'true' }}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/AlecAivazis/survey/v2"
 	"github.com/spf13/pflag"
+	"golang.org/x/term"
 
 	ampapi "amdl/internal/amp-api"
 	"amdl/internal/config"
@@ -119,6 +120,22 @@ func Main() {
 				os.Exit(1)
 			}
 			return
+		}
+	}
+
+	if version.ReleaseChannel == "hiro" && os.Getenv("AMDL_HIRO_STATE") == "" && (search_type != "" || len(pflag.Args()) > 0) {
+		if !term.IsTerminal(int(os.Stdin.Fd())) {
+			fmt.Fprintln(os.Stderr, "Hiro needs first-time interactive setup; run --hiro-setup in a terminal.")
+			os.Exit(1)
+		}
+		fmt.Fprintln(os.Stderr, "First run: preparing Hiro and signing in...")
+		if err := hiroenv.Setup(); err != nil {
+			fmt.Fprintf(os.Stderr, "Hiro setup failed: %v\n", err)
+			os.Exit(1)
+		}
+		if err := hiroenv.Activate(); err != nil {
+			fmt.Fprintf(os.Stderr, "Hiro configuration error: %v\n", err)
+			os.Exit(1)
 		}
 	}
 

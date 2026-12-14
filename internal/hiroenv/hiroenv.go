@@ -28,14 +28,20 @@ func Discover() (Paths, error) {
 		}
 	}
 	if bridge == "" {
-		return Paths{}, fmt.Errorf("Hiro bridge not found; run from the downloader directory or set AMDL_HIRO_BRIDGE")
+		root, err := os.UserConfigDir()
+		if err != nil {
+			return Paths{}, err
+		}
+		bridge = filepath.Join(root, "am-dl", "hiro", "bridge.py")
 	}
 	bridge, err := filepath.Abs(bridge)
 	if err != nil {
 		return Paths{}, err
 	}
-	if info, err := os.Stat(bridge); err != nil || info.IsDir() {
-		return Paths{}, fmt.Errorf("Hiro bridge not found at %s", bridge)
+	if override := os.Getenv("AMDL_HIRO_BRIDGE"); override != "" {
+		if info, err := os.Stat(bridge); err != nil || info.IsDir() {
+			return Paths{}, fmt.Errorf("Hiro bridge not found at %s", bridge)
+		}
 	}
 	dir := filepath.Dir(bridge)
 	python := os.Getenv("AMDL_HIRO_PYTHON")
@@ -74,6 +80,11 @@ func Activate() error {
 			return nil
 		}
 	}
+	if isEmbeddedLocation(paths.Bridge) {
+		if err := installBridge(filepath.Dir(paths.Bridge)); err != nil {
+			return fmt.Errorf("update Hiro bridge: %w", err)
+		}
+	}
 	for name, value := range map[string]string{"AMDL_HIRO_STATE": paths.State, "AMDL_HIRO_BRIDGE": paths.Bridge, "AMDL_HIRO_PYTHON": paths.Python} {
 		if os.Getenv(name) == "" {
 			if err := os.Setenv(name, value); err != nil {
@@ -89,7 +100,28 @@ func Setup() error {
 	if err != nil {
 		return err
 	}
-	cmd := exec.Command(paths.Python, paths.Bridge, "setup", "--state", paths.State)
+	if _, err := os.Stat(paths.Bridge); os.IsNotExist(err) || isEmbeddedLocation(paths.Bridge) {
+		if err := installBridge(filepath.Dir(paths.Bridge)); err != nil {
+			return fmt.Errorf("install Hiro bridge: %w", err)
+		}
+	}
+	python, err := preparePython(paths)
+	if err != nil {
+		return err
+	}
+	cmd := exec.Command(python, paths.Bridge, "setup", "--state", paths.State)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	return cmd.Run()
+}
+
+// isEmbeddedLocation identifies the automatically managed bridge, never an explicit override.
+func isEmbeddedLocation(bridge string) bool {
+	if os.Getenv("AMDL_HIRO_BRIDGE") != "" {
+		return false
+	}
+	dir, err := os.UserConfigDir()
+	if err != nil {
+		return false
+	}
+	return bridge == filepath.Join(dir, "am-dl", "hiro", "bridge.py")
 }

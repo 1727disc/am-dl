@@ -10,7 +10,7 @@ live-account test.
   `data/*.xz` assets. The package is copied from the local Hiro checkout,
   including its local modifications; it is not a clean upstream release.
 - Hiro's direct Python dependencies are `cryptography`, `httpx[http2]`,
-  `loguru`, and `kotone` (installed from Git). Their declared version ranges
+  `loguru`, and `kotone` (vendored under `vendor/kotone`). Their declared version ranges
   are preserved in `hiro-pyproject.toml`.
 - `requirements.lock` records the exact direct and transitive packages in the
   local virtual environment, including the resolved Kotone commit. It is an
@@ -97,7 +97,7 @@ needs testing.
 - [ ] Reduce the vendored dependency graph if the goal is to remove Hiro's
   separate downloader source, rather than merely leave it unused.
 - [ ] Verify Hiro release bundles on each supported platform. The ZIP bundles
-  include the bridge and assets but require a separately installed Python
+  embed the bridge and assets; setup installs a Python runtime when necessary on supported desktop platforms. Android requires a separately installed Python
   environment. Container packaging and discovery outside the bundle directory
   remain separate work.
 - [ ] Live-test the direct PlayReady music-video flow and confirm that the
