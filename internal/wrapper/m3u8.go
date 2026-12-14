@@ -20,5 +20,8 @@ func (c *Client) M3U8(adamID string) (string, error) {
 
 // GetM3U8 queries wrapper-lite's /m3u8 endpoint using baseURL for the given adamID.
 func GetM3U8(baseURL, adamID string) (string, error) {
+	if hiroEnabled() {
+		return hiroPlaylist(adamID)
+	}
 	return New(baseURL).M3U8(adamID)
 }

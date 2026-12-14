@@ -3,9 +3,13 @@
 # ------------------------------------------------------------------------------
 general:
   lite-server: "http://127.0.0.1:12340"   # wrapper-lite HTTP API endpoint (/m3u8, /key, /lyrics, etc.)
+  widevine-key-file: ""                  # Local private key file path, if using an authorized Widevine device
+  widevine-client-id-file: ""            # Local client identification file path for that device
   media-user-token: ""                    # Media user token for Station downloads
   # Supported storefront languages: https://gist.github.com/itouakirai/c8ba9df9dc65bd300094103b058731d0
   language: ""                            # Storefront language code (e.g. "en-US", "ja", "zh-Hans-CN")
+  metadata-storefront: ""                 # Album and artist information storefront; empty uses general.storefront
+  metadata-language: ""                   # Album and artist information language; empty uses general.language
   max-memory-limit: 256                   # Maximum memory buffer limit in MB for stream processing
   proxy: ""                               # HTTP/SOCKS5 proxy (e.g. "http://127.0.0.1:7890", "socks5://127.0.0.1:1080")
   storefront: "us"                        # Storefront country code; used only for search or missing URL storefront
@@ -32,7 +36,7 @@ media:
 # ------------------------------------------------------------------------------
 paths:
   classical: "AM-Classical"               # Separate root for Classical recordings
-  symlinking: false                       # Experimental: share artwork, TTML, and information through symbolic links
+  symlinking: false                       # Experimental: share artwork, lyrics, and information through symbolic links
   versioning: false                       # Experimental: timestamp duplicate album downloads
   label-folders: false                    # Experimental: save label data under Label/<label>
   master: "AM-Master"                     # Shared assets folder when symlinking is enabled
@@ -69,10 +73,10 @@ metadata:
     orientation-motion-previews: true     # Save square and tall release preview frames in addition to video previews
 
   lyrics:
-    save-file: false                      # Save .lrc or .ttml file to disk
+    save-file: false                      # Save lyrics file to disk
     embed: true                           # Embed lyrics directly into audio container tags
     type: "lyrics"                        # Lyrics type: "lyrics" (standard line-by-line) "syllable-lyrics" (word-by-word), or "plain" (untimed)
-    format: "lrc"                         # Lyrics file format: "lrc" or "ttml"
+    format: "lrc"                         # Lyrics file format: "lrc", "ttml", or untimed "txt"
     extra: ""                             # Additional lyric options: "translation" or "pronunciation" (when available)
 
   artwork:

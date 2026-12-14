@@ -270,6 +270,11 @@ func (c *Config) Validate() error {
 	if len(c.General.Storefront) != 2 {
 		c.General.Storefront = "us"
 	}
+	c.General.MetadataStorefront = strings.ToLower(strings.TrimSpace(c.General.MetadataStorefront))
+	c.General.MetadataLanguage = strings.TrimSpace(c.General.MetadataLanguage)
+	if s := c.General.MetadataStorefront; s != "" && (len(s) != 2 || s[0] < 'a' || s[0] > 'z' || s[1] < 'a' || s[1] > 'z') {
+		return errors.New("general.metadata-storefront must be a two-letter storefront code or empty")
+	}
 	if c.General.MaxMemoryLimit == 0 {
 		c.General.MaxMemoryLimit = 256
 	}

@@ -9,6 +9,8 @@ func Default() Config {
 			MediaUserToken:     "",
 			AuthorizationToken: "",
 			Language:           "",
+			MetadataStorefront: "",
+			MetadataLanguage:   "",
 			Proxy:              "",
 			LiteServer:         "http://127.0.0.1:12340",
 			MaxMemoryLimit:     256,

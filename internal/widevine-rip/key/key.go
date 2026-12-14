@@ -16,8 +16,8 @@ import (
 // with, already unwrapped from any backend-specific envelope.
 type ExchangeFunc func(ctx context.Context, challenge []byte) ([]byte, error)
 
-// AcquireContentKey obtains the content key for pssh using the built-in
-// device.
+// AcquireContentKey obtains the content key for pssh using the locally
+// configured device.
 func AcquireContentKey(ctx context.Context, pssh []byte, exchange ExchangeFunc) ([]byte, error) {
 	device, err := wv.DefaultDevice()
 	if err != nil {

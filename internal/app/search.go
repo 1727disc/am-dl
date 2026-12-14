@@ -17,7 +17,7 @@ type SearchResultItem struct {
 
 func parseSearchInput(first string, rest []string) (string, []string) {
 	switch first {
-	case "song", "album", "artist", "video", "label":
+	case "song", "album", "artist", "video", "label", "playlist":
 		return first, rest
 	default:
 		query := make([]string, 0, len(rest)+1)
@@ -61,6 +61,9 @@ func topSearchItem(result ampapi.WebSearchResult, storefront string) (SearchResu
 		detail = fmt.Sprintf("%s (%s, %d tracks)", a.ArtistName, year, a.TrackCount)
 	case "record-labels":
 		item.Type = "Label"
+	case "playlists":
+		item.Type = "Playlist"
+		detail = a.CuratorName
 	case "artists":
 		item.Type = "Artist"
 		detail = strings.Join(a.GenreNames, ", ")
@@ -76,7 +79,11 @@ func topSearchItem(result ampapi.WebSearchResult, storefront string) (SearchResu
 	}
 	label := fmt.Sprintf("[%s] %s", item.Type, searchTitle(item.Name, a.ContentRating))
 	if detail != "" {
-		label += " - " + detail
+		if item.Type == "Artist" {
+			label += " (" + detail + ")"
+		} else {
+			label += " - " + detail
+		}
 	}
 	return item, label, true
 }
@@ -87,29 +94,64 @@ func (r *Runner) handleTopSearch(queryParts []string, token string) (string, err
 		return "", fmt.Errorf("search requires a query")
 	}
 	fmt.Printf("Searching top results: %q in storefront %q\n", query, r.Config.General.Storefront)
-	results, _, err := ampapi.SearchWeb(r.Config.General.Storefront, query, "", r.Config.General.Language, token, 21, 0)
-	if err != nil {
-		return "", fmt.Errorf("error fetching search results: %w", err)
-	}
-	var items []SearchResultItem
-	var options []string
-	for _, result := range results {
-		item, label, ok := topSearchItem(result, r.Config.General.Storefront)
-		if ok {
-			items = append(items, item)
-			options = append(options, label)
+	const limit = 21
+	offset := 0
+	var selected SearchResultItem
+	for {
+		results, next, err := ampapi.SearchWeb(r.Config.General.Storefront, query, "", r.Config.General.Language, token, limit, offset)
+		if err != nil {
+			return "", fmt.Errorf("error fetching search results: %w", err)
 		}
+		var items []SearchResultItem
+		var options []string
+		if offset > 0 {
+			options = append(options, "⬅️  Previous Page")
+		}
+		for _, result := range results {
+			item, label, ok := topSearchItem(result, r.Config.General.Storefront)
+			if ok {
+				items = append(items, item)
+				options = append(options, label)
+			}
+		}
+		if len(items) == 0 && offset == 0 {
+			fmt.Println("No top results found; browse a category for more results.")
+		}
+		if next {
+			options = append(options, "➡️  Next Page")
+		}
+		categories := []struct{ label, scope string }{
+			{"Browse Songs", "song"}, {"Browse Albums", "album"},
+			{"Browse Artists", "artist"}, {"Browse Music Videos", "video"},
+			{"Browse Playlists", "playlist"}, {"Browse Labels", "label"},
+		}
+		categoryStart := len(options)
+		for _, category := range categories {
+			options = append(options, category.label)
+		}
+		prompt := &survey.Select{Message: "Select a result or scroll down to browse more by type:", Options: options, PageSize: 15}
+		var choice int
+		if err := survey.AskOne(prompt, &choice); err != nil {
+			return "", nil
+		}
+		if choice >= categoryStart {
+			return r.handleSearch(categories[choice-categoryStart].scope, queryParts, token)
+		}
+		if offset > 0 && choice == 0 {
+			offset -= limit
+			continue
+		}
+		index := choice
+		if offset > 0 {
+			index--
+		}
+		if next && index == len(items) {
+			offset += limit
+			continue
+		}
+		selected = items[index]
+		break
 	}
-	if len(items) == 0 {
-		fmt.Println("No results found.")
-		return "", nil
-	}
-	prompt := &survey.Select{Message: "Use arrow keys to navigate, Enter to select:", Options: options, PageSize: 15}
-	selectedIndex := 0
-	if err := survey.AskOne(prompt, &selectedIndex); err != nil {
-		return "", nil
-	}
-	selected := items[selectedIndex]
 	if selected.Type == "Label" {
 		return r.browseLabel(selected, token)
 	}
@@ -164,7 +206,7 @@ func (r *Runner) setDlFlags(quality string) {
 // promptForQuality asks the user to select a download quality for the chosen media.
 
 func (r *Runner) promptForQuality(item SearchResultItem, token string) (string, error) {
-	if r.Flags.LyricOnly {
+	if r.Flags.LyricOnly || r.Flags.GetURL || (r.Flags.Refresh && !r.wantsRefresh("Audio")) {
 		return "default", nil
 	}
 	if item.Type == "Artist" {
@@ -228,9 +270,9 @@ func (r *Runner) handleSearch(searchType string, queryParts []string, token stri
 		return r.handleTopSearch(queryParts, token)
 	}
 	query := strings.Join(queryParts, " ")
-	validTypes := map[string]bool{"album": true, "song": true, "artist": true, "video": true, "label": true}
+	validTypes := map[string]bool{"album": true, "song": true, "artist": true, "video": true, "label": true, "playlist": true}
 	if !validTypes[searchType] {
-		return "", fmt.Errorf("invalid search type: %s. Use 'album', 'song', 'artist', 'video', or 'label'", searchType)
+		return "", fmt.Errorf("invalid search type: %s. Use 'album', 'song', 'artist', 'video', 'playlist', or 'label'", searchType)
 	}
 
 	fmt.Printf("Searching for %ss: \"%s\" in storefront \"%s\"\n", searchType, query, r.Config.General.Storefront)
@@ -267,7 +309,7 @@ func (r *Runner) handleSearch(searchType string, queryParts []string, token stri
 			displayOptions = append(displayOptions, label)
 		}
 
-		if len(items) == 0 && offset == 0 {
+		if len(items) == 0 && offset == 0 && !hasNext {
 			fmt.Println("No results found.")
 			return "", nil
 		}

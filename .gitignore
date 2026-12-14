@@ -16,6 +16,7 @@
 !/.env.example
 !/README.md
 !/README-CN.md
+!/LICENSE
 !/PROXY-SETUP.md
 !/utils/
 !/utils/**
@@ -23,3 +24,7 @@
 !/internal/**
 !/cmd/
 !/cmd/**
+/internal/hiro_bridge/.venv/
+/internal/hiro_bridge/state/
+/internal/hiro_bridge/**/__pycache__/
+**/.DS_Store

@@ -14,6 +14,7 @@ import (
 	ampapi "amdl/internal/amp-api"
 	"amdl/internal/config"
 	"amdl/internal/download"
+	"amdl/internal/hiroenv"
 	"amdl/internal/updater"
 	"amdl/internal/version"
 	"amdl/internal/wrapper"
@@ -25,9 +26,11 @@ func Main() {
 	var (
 		configFile  string
 		search_type string
+		hiroSetup   bool
 	)
 	pflag.StringVarP(&configFile, "config", "c", "", "Path to custom config file (default: config.yaml)")
 	pflag.StringVar(&search_type, "search", "", "Search the catalog or your library.")
+	pflag.BoolVar(&hiroSetup, "hiro-setup", false, "Set up the local Hiro device and sign in interactively")
 	pflag.BoolVar(&r.Flags.Atmos, "atmos", false, "Enable atmos download mode")
 	pflag.BoolVar(&r.Flags.DolbyAudio, "dolby-audio", false, "Download Dolby Audio (AC-3)")
 	pflag.BoolVar(&r.Flags.AAC, "aac", false, "Enable adm-aac download mode")
@@ -35,6 +38,7 @@ func Main() {
 	pflag.BoolVar(&r.Flags.ArtistSelect, "all-album", false, "Download all artist albums")
 	pflag.BoolVar(&r.Flags.Debug, "debug", false, "Enable debug mode to show audio quality information")
 	pflag.BoolVar(&r.Flags.PrintJSON, "json", false, "Output JSON summary at the end")
+	pflag.BoolVar(&r.Flags.GetURL, "get-url", false, "Print Apple Music URLs; add 'full' to expand albums, playlists, and artists")
 	pflag.BoolVar(&r.Flags.SaveM3U8, "save-m3u8-playlist", false, "Save M3U8 playlist file")
 	pflag.BoolVar(&r.Flags.LyricOnly, "lyric", false, "Download lyrics only, without songs or videos")
 	pflag.BoolVar(&r.Flags.Refresh, "refresh", false, "Choose existing content to refresh")
@@ -56,13 +60,27 @@ func Main() {
 	pflag.Usage = func() {
 		prog := progName()
 		fmt.Fprintf(os.Stderr, "Usage: %s [options] [url1 url2 ...]\n", prog)
-		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video|label] <query>\n", prog)
+		fmt.Fprintf(os.Stderr, "Search Usage: %s --search [album|song|artist|video|playlist|label] <query>\n", prog)
 		fmt.Fprintf(os.Stderr, "Library Search: %s --search library [recent|playlist|song|album] [query]\n", prog)
 		fmt.Println("\nOptions:")
 		pflag.PrintDefaults()
 	}
 
-	pflag.Parse()
+	parsedArgs, getURLFull := extractGetURLFull(os.Args[1:])
+	if err := pflag.CommandLine.Parse(parsedArgs); err != nil {
+		return
+	}
+	if hiroSetup {
+		if err := hiroenv.Setup(); err != nil {
+			fmt.Fprintf(os.Stderr, "Hiro setup failed: %v\n", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if err := hiroenv.Activate(); err != nil {
+		fmt.Fprintf(os.Stderr, "Hiro configuration error: %v\n", err)
+		os.Exit(1)
+	}
 	if r.Flags.DolbyAudio {
 		r.Flags.Atmos = true
 	}
@@ -112,7 +130,22 @@ func Main() {
 		fmt.Printf("load Config failed: %v\n", err)
 		return
 	}
+	for name, value := range map[string]string{
+		"AMDL_WIDEVINE_KEY_FILE":       r.Config.General.WidevineKeyFile,
+		"AMDL_WIDEVINE_CLIENT_ID_FILE": r.Config.General.WidevineClientFile,
+	} {
+		if value != "" && os.Getenv(name) == "" {
+			if err := os.Setenv(name, value); err != nil {
+				fmt.Fprintf(os.Stderr, "Widevine configuration error: %v\n", err)
+				return
+			}
+		}
+	}
 
+	if r.Flags.GetURL && (r.Flags.Refresh || r.Flags.LyricOnly || r.Flags.Debug) {
+		fmt.Println("--get-url cannot be combined with --refresh, --lyric, or --debug.")
+		return
+	}
 	if r.Flags.Refresh {
 		if r.Flags.LyricOnly {
 			fmt.Println("--refresh and --lyric cannot be used together.")
@@ -154,35 +187,32 @@ func Main() {
 		r.Flags.LiteServerFlag = r.Config.General.LiteServer
 	}
 
-	if regions, err := r.getLiteRegions(); err != nil {
-		fmt.Println("Warning: failed to query lite-server /status:", err)
-	} else {
-		fmt.Printf("lite-server regions: %s\n", regions)
+	if os.Getenv("AMDL_HIRO_STATE") == "" {
+		if regions, err := r.getLiteRegions(); err != nil {
+			fmt.Println("Warning: failed to query lite-server /status:", err)
+		} else {
+			fmt.Printf("lite-server regions: %s\n", regions)
+		}
 	}
 	if err := download.Init(r.Config.General.Proxy); err != nil {
 		fmt.Printf("proxy config error: %v\n", err)
 		return
 	}
-	var token string
-	if password := os.Getenv("WLITE_PWD"); search_type == "library" && password != "" {
-		credentials, err := wrapper.New(r.Flags.LiteServerFlag).Tokens(password)
-		if err != nil {
-			fmt.Println("Failed to get library credentials from wrapper:", err)
-			return
+	libraryAccess := search_type == "library"
+	for _, arg := range pflag.Args() {
+		if strings.Contains(arg, "/private-library/") {
+			libraryAccess = true
+			break
 		}
-		token = credentials.AuthorizationToken
-		r.Config.General.MediaUserToken = credentials.MediaUserToken
 	}
-	if token == "" {
-		token, err = ampapi.GetToken()
-	}
+	token, err := startupCredentials(&r.Config.General, os.Getenv("AMDL_HIRO_STATE") != "", libraryAccess, os.Getenv("WLITE_PWD"), credentialSources{
+		hiro:    wrapper.HiroTokens,
+		wrapper: wrapper.New(r.Flags.LiteServerFlag).Tokens,
+		catalog: ampapi.GetToken,
+	})
 	if err != nil {
-		if r.Config.General.AuthorizationToken != "" && r.Config.General.AuthorizationToken != "your-authorization-token" {
-			token = strings.Replace(r.Config.General.AuthorizationToken, "Bearer ", "", -1)
-		} else {
-			fmt.Println("Failed to get token.")
-			return
-		}
+		fmt.Println("Failed to get credentials:", err)
+		return
 	}
 
 	args := pflag.Args()
@@ -204,7 +234,7 @@ func Main() {
 		}
 		var selectedUrl string
 		if search_type == "library" {
-			selectedUrl, err = r.searchLibrary(args, token)
+			selectedUrl, err = r.searchLibrary(args, &token)
 		} else if classicalArtist {
 			selectedUrl, err = r.searchClassical(strings.Join(searchArgs, " "), args[0], token)
 		} else {
@@ -227,6 +257,19 @@ func Main() {
 		}
 		os.Args = args
 	}
+	if r.Flags.GetURL {
+		for _, input := range os.Args {
+			links, err := r.getPublicURLs(input, token, getURLFull)
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "Could not get URLs: %v\n", err)
+				continue
+			}
+			for _, link := range links {
+				fmt.Println(link)
+			}
+		}
+		return
+	}
 
 	if strings.Contains(os.Args[0], "/artist/") {
 		urlArtistName, urlArtistID, err := r.getUrlArtistName(os.Args[0], token)
@@ -238,6 +281,23 @@ func Main() {
 			"{UrlArtistName}", r.LimitString(urlArtistName),
 			"{ArtistId}", urlArtistID,
 		).Replace(r.Config.Paths.ArtistFolder)
+		if r.artistInformationOnlyRefresh() {
+			storefront, _ := checkUrl(os.Args[0], "artist")
+			folderName := strings.ReplaceAll(r.Config.Paths.ArtistFolder, "{ArtistName}", r.LimitString(urlArtistName))
+			folderName = strings.TrimSpace(strings.TrimSuffix(folderName, "."))
+			artistDir := filepath.Join(r.audioOutputRoot(), forbiddenNames.ReplaceAllString(folderName, "_"))
+			masterDir := filepath.Join(r.Config.Paths.Master, assetFolderName(r.LimitString(urlArtistName), urlArtistID))
+			if err := r.registerSharedAssetDir(artistDir, masterDir); err != nil {
+				fmt.Printf("Failed to refresh artist information: %v\n", err)
+				return
+			}
+			if err := r.withSharedAssets(artistDir, "artist-extra", func(dir string) error {
+				return r.saveArtistDetails(dir, storefront, urlArtistID, token, r.Config.General.MediaUserToken)
+			}); err != nil {
+				fmt.Printf("Failed to refresh artist information: %v\n", err)
+			}
+			return
+		}
 		albumArgs, err := r.checkArtist(os.Args[0], token, "albums")
 		if err != nil {
 			fmt.Println("Failed to get artist albums.")

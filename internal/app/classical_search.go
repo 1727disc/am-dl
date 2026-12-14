@@ -90,7 +90,7 @@ func (r *Runner) searchClassical(query, scope, token string) (string, error) {
 		return "", nil
 	}
 	item := results[choice]
-	if scope == "artist" && r.Config.Metadata.Extras.SaveArtistExtras && r.downloadCategory("Artist information") {
+	if scope == "artist" && !r.Flags.GetURL && r.Config.Metadata.Extras.SaveArtistExtras && r.downloadCategory("Artist information") {
 		if err := r.saveClassicalArtistBiography(storefront, item.ID, item.Title); err != nil {
 			fmt.Println("Warning: failed to save Classical artist biography:", err)
 		}
@@ -103,7 +103,9 @@ func (r *Runner) searchClassical(query, scope, token string) (string, error) {
 		if quality != "default" {
 			r.setDlFlags(quality)
 		}
-		fmt.Println("Using the standard Apple Music download flow; Classical-specific metadata is not yet applied to these results.")
+		if !r.Flags.GetURL {
+			fmt.Println("Using the standard Apple Music download flow; Classical-specific metadata is not yet applied to these results.")
+		}
 	}
 	kind := scope
 	if kind == "track" {

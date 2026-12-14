@@ -13,6 +13,7 @@ import (
 )
 
 var ErrNoLibraryCatalog = errors.New("library item has no catalog match")
+var ErrLibraryUnauthorized = errors.New("library credentials rejected")
 
 // LibrarySearchItem describes an item in the authenticated user's library.
 type LibrarySearchItem struct {
@@ -59,6 +60,9 @@ func libraryRequest(path string, params url.Values, token, userToken string, res
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+		return fmt.Errorf("%w: %s", ErrLibraryUnauthorized, resp.Status)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("library request failed: %s", resp.Status)
 	}

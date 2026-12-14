@@ -2,14 +2,18 @@ package app
 
 import (
 	ampapi "amdl/internal/amp-api"
+	"amdl/internal/wrapper"
 	"errors"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/AlecAivazis/survey/v2"
 )
 
-func (r *Runner) searchLibrary(args []string, token string) (string, error) {
+func (r *Runner) searchLibrary(args []string, tokenPtr *string) (string, error) {
+	token := *tokenPtr
+	defer func() { *tokenPtr = token }()
 	scope := ""
 	if len(args) > 0 {
 		switch strings.ToLower(args[0]) {
@@ -41,8 +45,19 @@ func (r *Runner) searchLibrary(args []string, token string) (string, error) {
 	}
 	const limit = 25
 	offset := 0
+	refreshed := false
 	for {
 		results, next, err := ampapi.SearchLibrary(scope, query, r.Config.General.Language, token, r.Config.General.MediaUserToken, limit, offset)
+		if errors.Is(err, ampapi.ErrLibraryUnauthorized) && !refreshed && os.Getenv("AMDL_HIRO_STATE") != "" {
+			refreshed = true
+			credentials, refreshErr := wrapper.HiroRefreshTokens()
+			if refreshErr != nil {
+				return "", fmt.Errorf("refresh Hiro library credentials: %w", refreshErr)
+			}
+			token = credentials.AuthorizationToken
+			r.Config.General.MediaUserToken = credentials.MediaUserToken
+			continue
+		}
 		if err != nil {
 			return "", err
 		}
@@ -92,6 +107,20 @@ func (r *Runner) searchLibrary(args []string, token string) (string, error) {
 			choice--
 		}
 		selected := items[choice]
+		if r.Flags.GetURL {
+			kind, id, err := ampapi.ResolveLibraryCatalog(selected, token, r.Config.General.MediaUserToken)
+			if errors.Is(err, ampapi.ErrNoLibraryCatalog) {
+				return "", fmt.Errorf("this private library item has no public Apple Music catalog URL")
+			}
+			if err != nil {
+				return "", err
+			}
+			path := map[string]string{"albums": "album", "songs": "song", "playlists": "playlist"}[kind]
+			if path == "" {
+				return "", fmt.Errorf("unsupported catalog type %q", kind)
+			}
+			return fmt.Sprintf("https://music.apple.com/%s/%s/%s", r.Config.General.Storefront, path, id), nil
+		}
 		// A library collection may contain private uploads and cannot be replaced
 		// with a catalog URL without losing entries or playlist order.
 		if selected.Type == "library-playlists" || selected.Type == "library-albums" {

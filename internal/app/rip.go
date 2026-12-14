@@ -174,11 +174,22 @@ func (r *Runner) ripTrack(track *model.Track, token string, mediaUserToken strin
 		return
 	}
 
+	hiroEnabled := os.Getenv("AMDL_HIRO_STATE") != ""
 	needDlAacLc := false
-	if r.Flags.AAC && r.Config.Media.AacType == "aac-lc" {
+	if r.Flags.AAC && r.Config.Media.AacType == "aac-lc" && !hiroEnabled {
 		needDlAacLc = true
 	}
-	if track.WebM3u8 == "" && !needDlAacLc {
+	if hiroEnabled && !needDlAacLc {
+		playlist, err := r.checkM3u8(track.ID, "song")
+		if err != nil || playlist == "" {
+			fmt.Printf("Hiro playlist request failed: %v\n", err)
+			r.State.Counter.Error++
+			return
+		}
+		track.DeviceM3u8 = playlist
+		track.M3u8 = playlist
+	}
+	if track.WebM3u8 == "" && !needDlAacLc && !hiroEnabled {
 		if r.Flags.Atmos {
 			fmt.Println("Unavailable")
 			r.State.Counter.Unavailable++
@@ -195,7 +206,7 @@ func (r *Runner) ripTrack(track *model.Track, token string, mediaUserToken strin
 		needCheck = true
 	}
 	var EnhancedHls_m3u8 string
-	if needCheck && !needDlAacLc {
+	if needCheck && !needDlAacLc && !hiroEnabled {
 		EnhancedHls_m3u8, _ = r.checkM3u8(track.ID, "song")
 		if strings.HasSuffix(EnhancedHls_m3u8, ".m3u8") {
 			track.DeviceM3u8 = EnhancedHls_m3u8
@@ -345,7 +356,7 @@ func (r *Runner) ripTrack(track *model.Track, token string, mediaUserToken strin
 			}
 		}
 		if r.Config.Metadata.Lyrics.Embed && res.lrc != "" {
-			lrc = res.lrc
+			lrc = lyrics.ForEmbedding(res.lrc, r.Config.Metadata.Lyrics.Format)
 		}
 	}
 	defer collectLyrics()
@@ -591,7 +602,17 @@ func (r *Runner) ripStation(albumId string, token string, storefront string, med
 			r.State.Counter.Error++
 			return err
 		}
-		creds := widevinerip.Credentials{AuthToken: token, MediaUserToken: mediaUserToken}
+		if !trustedStationURL(assetsUrl, false) || (serverUrl != "" && !trustedStationURL(serverUrl, true)) {
+			return errors.New("station returned an untrusted playback or license URL")
+		}
+		licenseToken := token
+		if os.Getenv("AMDL_HIRO_STATE") != "" {
+			licenseToken, err = ampapi.GetToken()
+			if err != nil || licenseToken == "" {
+				return errors.New("failed to get a web authorization token for station playback")
+			}
+		}
+		creds := widevinerip.Credentials{AuthToken: licenseToken, MediaUserToken: mediaUserToken}
 		trackM3U8, err := widevinerip.ResolveStationVariantPlaylist(assetsUrl, creds)
 		if err != nil {
 			fmt.Println("Failed to resolve station variant playlist.", err)
@@ -915,8 +936,12 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 	}
 	if !r.Flags.LyricOnly && r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information") {
 		if err := r.withSharedAssets(albumFolderPath, "release-extra", func(dir string) error {
+			info, err := r.albumInformation(albumId, storefront, token, &meta.Data[0])
+			if err != nil {
+				return err
+			}
 			if r.wantsRefresh("Album information") {
-				content, err := renderAlbumInfo(&meta.Data[0])
+				content, err := renderAlbumInfo(info)
 				if err != nil {
 					return err
 				}
@@ -926,7 +951,7 @@ func (r *Runner) ripAlbum(albumId string, token string, storefront string, media
 				}
 				return writeChangedAsset(filepath.Join(extra, "release-info.txt"), []byte(content))
 			}
-			return saveFullAlbumInfo(dir, &meta.Data[0])
+			return saveFullAlbumInfo(dir, info)
 		}); err != nil {
 			fmt.Printf("Failed to save album information: %v\n", err)
 		}

@@ -11,6 +11,8 @@ import (
 	"amdl/internal/download"
 )
 
+var ErrAlbumNotFound = errors.New("album not found in storefront")
+
 func GetAlbumResp(storefront string, id string, language string, token string) (*AlbumResp, error) {
 	var err error
 	if token == "" {
@@ -44,12 +46,18 @@ func GetAlbumResp(storefront string, id string, language string, token string) (
 	}
 	defer do.Body.Close()
 	if do.StatusCode != http.StatusOK {
+		if do.StatusCode == http.StatusNotFound {
+			return nil, fmt.Errorf("%w: %s", ErrAlbumNotFound, do.Status)
+		}
 		return nil, errors.New(do.Status)
 	}
 	obj := new(AlbumResp)
 	err = json.NewDecoder(do.Body).Decode(&obj)
 	if err != nil {
 		return nil, err
+	}
+	if len(obj.Data) == 0 {
+		return nil, ErrAlbumNotFound
 	}
 	if len(obj.Data[0].Relationships.Tracks.Next) > 0 {
 		next := obj.Data[0].Relationships.Tracks.Next

@@ -190,7 +190,14 @@ func fetch(ctx context.Context, url string, headers map[string]string) ([]byte, 
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	resp, err := download.Client.Do(req)
+	client := download.Client
+	if req.Header.Get("Media-User-Token") != "" || req.Header.Get("X-Apple-Music-User-Token") != "" {
+		// Do not forward custom account-token headers to a redirect target.
+		copyClient := *client
+		copyClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+		client = &copyClient
+	}
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, err
 	}

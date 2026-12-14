@@ -161,8 +161,8 @@ func (r *Runner) getCover(url string, out *os.File) error {
 
 func (r *Runner) writeLyrics(sanAlbumFolder, filename string, lrc string, track *model.Track) error {
 	lyricspath := filepath.Join(sanAlbumFolder, filename)
-	if strings.EqualFold(filepath.Ext(filename), ".ttml") {
-		masterPath, shared, err := r.sharedLyricsPath(sanAlbumFolder, track)
+	if ext := strings.ToLower(filepath.Ext(filename)); ext == ".ttml" || ext == ".lrc" || ext == ".txt" {
+		masterPath, shared, err := r.sharedLyricsPath(sanAlbumFolder, track, strings.TrimPrefix(ext, "."))
 		if err != nil {
 			return err
 		}
@@ -701,7 +701,6 @@ func (r *Runner) extractMedia(b string, more_mode bool) (string, string, error) 
 		fmt.Printf("Dolby Audio     : %s\n", formatAvailability(hasDolbyAudio, dolbyAudioQuality))
 		fmt.Println("------------------------")
 
-		fmt.Printf("%+v\n", r.Config)
 		fmt.Println("===== SELECTOR =====")
 		for _, variant := range master.Variants {
 			fmt.Printf("Codec=%q Audio=%q AvgBW=%d BW=%d\n",
@@ -767,7 +766,7 @@ func (r *Runner) extractMedia(b string, more_mode bool) (string, string, error) 
 				}
 				aacregex := regexp.MustCompile(`audio-stereo-\d+`)
 				replaced := aacregex.ReplaceAllString(variant.Audio, "aac")
-				if replaced == r.Config.Media.AacType || (r.Config.Media.AacType == "aac-binaural" && variant.Audio == "audio-stereo-binaural") || (r.Config.Media.AacType == "aac-downmix" && variant.Audio == "audio-stereo-downmix") {
+				if replaced == r.Config.Media.AacType || (os.Getenv("AMDL_HIRO_STATE") != "" && r.Config.Media.AacType == "aac-lc" && replaced == "aac") || (r.Config.Media.AacType == "aac-binaural" && variant.Audio == "audio-stereo-binaural") || (r.Config.Media.AacType == "aac-downmix" && variant.Audio == "audio-stereo-downmix") {
 					if !r.Flags.Debug && !more_mode {
 						fmt.Printf("%s\n", variant.Audio)
 					}

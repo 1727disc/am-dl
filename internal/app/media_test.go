@@ -1,6 +1,9 @@
 package app
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -8,6 +11,55 @@ import (
 
 	"amdl/internal/config"
 )
+
+func TestExtractMediaDebugDoesNotPrintTokens(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS=\"mp4a.40.2\",AUDIO=\"audio-stereo-256\"\naudio.m3u8\n"))
+	}))
+	defer server.Close()
+	r := NewRunner(config.ConfigSet{})
+	r.Flags.Debug = true
+	r.Config.General.MediaUserToken = "synthetic-private-media-token"
+	r.Config.General.AuthorizationToken = "synthetic-private-authorization-token"
+	reader, writer, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	previous := os.Stdout
+	os.Stdout = writer
+	defer func() { os.Stdout = previous; _ = reader.Close() }()
+	_, _, err = r.extractMedia(server.URL+"/master.m3u8", true)
+	_ = writer.Close()
+	os.Stdout = previous
+	if err != nil {
+		t.Fatal(err)
+	}
+	output, err := io.ReadAll(reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(output), "synthetic-private-") {
+		t.Fatal("debug output exposed a token")
+	}
+}
+
+func TestHiroAACLCSelectsStereoVariant(t *testing.T) {
+	t.Setenv("AMDL_HIRO_STATE", t.TempDir())
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=256000,CODECS=\"mp4a.40.2\",AUDIO=\"audio-stereo-256\"\naudio.m3u8\n"))
+	}))
+	defer server.Close()
+	r := NewRunner(config.ConfigSet{})
+	r.Flags.AAC = true
+	r.Config.Media.AacType = "aac-lc"
+	got, _, err := r.extractMedia(server.URL+"/master.m3u8", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != server.URL+"/audio.m3u8" {
+		t.Fatalf("selected %q", got)
+	}
+}
 
 func TestStreamAllowedCPC(t *testing.T) {
 	const master = `#EXTM3U

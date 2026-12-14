@@ -17,10 +17,15 @@ import (
 // signature, wraps a content key the way Widevine servers do, and checks
 // that the CDM recovers it.
 func TestLicenseRoundTrip(t *testing.T) {
-	device, err := DefaultDevice()
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
+	clientID, err := proto.Marshal(&ClientIdentification{Type: ClientIdentification_KEYBOX.Enum()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := &Device{PrivateKey: privateKey, ClientID: clientID}
 	cencData, err := proto.Marshal(&WidevineCencHeader{KeyId: [][]byte{bytes.Repeat([]byte{1}, 16)}})
 	if err != nil {
 		t.Fatal(err)

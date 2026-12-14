@@ -3,7 +3,10 @@ package key
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"errors"
+	"google.golang.org/protobuf/proto"
 	"testing"
 
 	wv "amdl/internal/widevine-rip/cdm"
@@ -26,7 +29,15 @@ func TestSelectContentKey(t *testing.T) {
 func TestAcquireContentKeyReturnsExchangeError(t *testing.T) {
 	wantErr := errors.New("license server down")
 	pssh := make([]byte, wv.PSSHBoxHeaderSize)
-	_, err := AcquireContentKey(context.Background(), pssh, func(context.Context, []byte) ([]byte, error) {
+	privateKey, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clientID, err := proto.Marshal(&wv.ClientIdentification{Type: wv.ClientIdentification_KEYBOX.Enum()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = AcquireContentKeyWithDevice(context.Background(), &wv.Device{PrivateKey: privateKey, ClientID: clientID}, pssh, func(context.Context, []byte) ([]byte, error) {
 		return nil, wantErr
 	})
 	if !errors.Is(err, wantErr) {

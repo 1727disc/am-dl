@@ -22,6 +22,22 @@ func FetchStream(ctx context.Context, adamID string, playlistURL string, liteSer
 		return widevine.Stream{}, errors.New("lite-server is not configured")
 	}
 
+	return fetchStream(ctx, playlistURL, func(_ context.Context, challenge []byte, uri string) ([]byte, error) {
+		return requestLicense(adamID, base64.StdEncoding.EncodeToString(challenge), uri, liteServerURL)
+	})
+}
+
+// FetchStreamDirect uses the supplied account credentials with the direct
+// Apple exchange rather than routing the license request through wrapper.
+func FetchStreamDirect(ctx context.Context, adamID, playlistURL string, creds widevine.Credentials) (widevine.Stream, error) {
+	return fetchStream(ctx, playlistURL, func(ctx context.Context, challenge []byte, uri string) ([]byte, error) {
+		return widevine.ApplePlayReadyLicenseExchange(creds, "", adamID, uri)(ctx, challenge)
+	})
+}
+
+type licenseExchange func(context.Context, []byte, string) ([]byte, error)
+
+func fetchStream(ctx context.Context, playlistURL string, exchange licenseExchange) (widevine.Stream, error) {
 	playlist, err := widevine.FetchMediaPlaylist(ctx, playlistURL, playReadyKeyFormat)
 	if err != nil {
 		return widevine.Stream{}, err
@@ -30,7 +46,7 @@ func FetchStream(ctx context.Context, adamID string, playlistURL string, liteSer
 		return widevine.Stream{URLs: playlist.StreamURLs()}, nil
 	}
 
-	key, err := getContentKey(adamID, playlist.KeyPayload, playlist.KeyURIPrefix, liteServerURL)
+	key, err := getContentKey(ctx, playlist.KeyPayload, playlist.KeyURIPrefix, exchange)
 	if err != nil {
 		return widevine.Stream{}, err
 	}
@@ -38,7 +54,7 @@ func FetchStream(ctx context.Context, adamID string, playlistURL string, liteSer
 	return widevine.Stream{Key: key, URLs: playlist.StreamURLs()}, nil
 }
 
-func getContentKey(adamID string, keyPayload string, uriPrefix string, liteServerURL string) ([]byte, error) {
+func getContentKey(ctx context.Context, keyPayload string, uriPrefix string, exchange licenseExchange) ([]byte, error) {
 	device, err := puppyready.DefaultDevice()
 	if err != nil {
 		return nil, fmt.Errorf("initialize PlayReady device: %w", err)
@@ -61,7 +77,7 @@ func getContentKey(adamID string, keyPayload string, uriPrefix string, liteServe
 		return nil, fmt.Errorf("create PlayReady challenge: %w", err)
 	}
 
-	licenseXML, err := requestLicense(adamID, base64.StdEncoding.EncodeToString([]byte(challenge)), licenseURI, liteServerURL)
+	licenseXML, err := exchange(ctx, []byte(challenge), licenseURI)
 	if err != nil {
 		return nil, err
 	}

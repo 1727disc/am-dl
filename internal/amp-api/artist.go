@@ -2,12 +2,15 @@ package ampapi
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
 
 	"amdl/internal/download"
 )
+
+var ErrArtistNotFound = errors.New("artist not found in storefront")
 
 // ArtistMetadata contains the optional artist details returned by the catalog API.
 type ArtistMetadata struct {
@@ -72,6 +75,9 @@ func GetArtistMetadata(storefront, id, language, token, mediaUserToken string) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		if resp.StatusCode == http.StatusNotFound {
+			return empty, fmt.Errorf("%w: %s", ErrArtistNotFound, resp.Status)
+		}
 		return empty, fmt.Errorf("artist request: %s", resp.Status)
 	}
 	type artist struct {
@@ -95,5 +101,5 @@ func GetArtistMetadata(storefront, id, language, token, mediaUserToken string) (
 			return a.Attributes, nil
 		}
 	}
-	return empty, fmt.Errorf("artist %s not found in response", id)
+	return empty, fmt.Errorf("artist %s: %w", id, ErrArtistNotFound)
 }

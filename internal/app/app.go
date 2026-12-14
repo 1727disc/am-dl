@@ -19,6 +19,7 @@ type Flags struct {
 	ArtistSelect   bool
 	Debug          bool
 	PrintJSON      bool
+	GetURL         bool
 	SaveM3U8       bool
 	LyricOnly      bool
 	Refresh        bool
@@ -100,6 +101,10 @@ func fileExists(path string) (bool, error) {
 // wantsRefresh reports whether a category was selected in refresh mode.
 func (r *Runner) wantsRefresh(category string) bool {
 	return r.Flags.Refresh && r.refreshSelection[category]
+}
+
+func (r *Runner) artistInformationOnlyRefresh() bool {
+	return r.wantsRefresh("Artist information") && len(r.refreshSelection) == 1
 }
 
 func (r *Runner) downloadCategory(category string) bool {

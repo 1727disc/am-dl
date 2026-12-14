@@ -84,8 +84,20 @@ func (r *Runner) handleClassicalRecording(raw, token string) (bool, error) {
 	if err := createDirectory(dir); err != nil {
 		return true, err
 	}
+	masterDir := filepath.Join(r.Config.Paths.Master, "Classical", "Recordings", assetFolderName(rec.Composer, ""), assetFolderName(rec.WorkTitle, req.RecordingID))
+	if err := r.registerSharedAssetDir(dir, masterDir); err != nil {
+		return true, err
+	}
 	if !r.Flags.LyricOnly && ((r.Config.Metadata.Extras.SaveReleaseExtras && r.downloadCategory("Album information")) || (r.Config.Metadata.Artwork.SaveReleaseAnimated && r.downloadCategory("Motion Artwork"))) {
-		if err := r.saveClassicalAlbumExtras(dir, req.Storefront, rec.AlbumID, req.Language); err != nil {
+		if err := r.withSharedAssets(dir, "", func(shared string) error {
+			err := r.saveClassicalAlbumExtras(shared, req.Storefront, rec.AlbumID, req.Language)
+			if shared != dir {
+				if syncErr := r.syncSharedAssets(filepath.Join(shared, "release-extra"), filepath.Join(dir, "release-extra"), true); syncErr != nil {
+					return fmt.Errorf("share Classical album extras: %w", syncErr)
+				}
+			}
+			return err
+		}); err != nil {
 			fmt.Println("Warning: Classical album extras:", err)
 		}
 	}

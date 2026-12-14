@@ -344,12 +344,22 @@ Windows PowerShell：
 
 ### 交互式搜索
 
+使用 `--get-url` 可以只输出 Apple Music 链接，不下载文件。添加 `full` 后会输出专辑或播放列表中的曲目链接，或按 Apple 提供的分类输出歌手作品。带 `?i=` 的专辑链接只输出对应歌曲链接。
+
+```bash
+./amdl --get-url "https://music.apple.com/us/album/example/123456789"
+./amdl --get-url full "https://music.apple.com/us/artist/example/123456789"
+./amdl --get-url full --search album "专辑名称"
+./amdl --get-url full --search playlist "播放列表名称"
+```
+
 ```bash
 ./amdl --search "never gonna give you up"
 ./amdl --search album "never gonna give you up"
 ./amdl --search song "you move me"
 ./amdl --search artist "taylor swift"
 ./amdl --search video "you move me"
+./amdl --search playlist "Taylor Swift Essentials"
 ./amdl --search label "SM Entertainment"
 ```
 唱片公司结果可按热门发行或最新发行翻页浏览，并选择专辑下载。 启用实验性选项 `paths.label-folders` 可将唱片公司资料保存在唱片公司文件夹下；启用 `metadata.extras.save-label-extras` 可保存唱片公司图片和简介（如果可用）。专辑始终保存在歌手文件夹下；未启用唱片公司文件夹时，唱片公司资料保存在歌手文件夹的 `label-extra` 下。启用符号链接后，唱片公司资料保存在 Master 中，并链接到所选位置。
@@ -412,10 +422,10 @@ Windows PowerShell：
 ```yaml
 metadata:
   lyrics:
-    save-file: false                      # 是否保存外部歌词文件（.lrc / .ttml）到磁盘
+    save-file: false                      # 是否保存外部歌词文件（.lrc / .ttml / .txt）到磁盘
     embed: true                           # 是否将歌词直接嵌入音频文件标签
     type: "lyrics"                        # 歌词类型："lyrics"（标准逐行歌词）"syllable-lyrics"（逐词/逐字动态歌词）或 "plain"（无时间戳）
-    format: "lrc"                         # 歌词格式："lrc" 或 "ttml"
+    format: "lrc"                         # 歌词格式："lrc"、"ttml" 或无时间戳的 "txt"
     extra: ""                             # 附加歌词选项：""（默认原语种）、"translation"（翻译歌词）或 "pronunciation"（发音/罗马音歌词）
 ```
 
@@ -442,7 +452,7 @@ metadata:
     save-artist-animated: true            # 保存歌手动态封面
 ```
 
-符号链接和专辑版本管理为实验性功能，默认关闭。如需在不同音质文件夹之间共享封面、动态素材、TTML 歌词以及歌手和作品信息，可启用符号链接并设置 Master 文件夹：
+符号链接和专辑版本管理为实验性功能，默认关闭。如需在不同音质文件夹之间共享封面、动态素材、歌词以及歌手和作品信息，可启用符号链接并设置 Master 文件夹：
 
 ```yaml
 paths:
@@ -450,11 +460,15 @@ paths:
   master: "AM-Master"
 ```
 
-新素材会按歌手和作品名称保存在 Master 中，并附带 ID 以区分同名内容。各音质文件夹中会创建指向这些文件的链接；已有文件保留在原处，LRC 歌词仍保存在音质文件夹中。相对路径以当前工作目录为基准。 启用 `--save-m3u8-playlist` 后，每个输出文件夹的播放列表会分别保存在 Master 中，并链接回对应文件夹。播放列表中的歌曲路径相对于对应的输出文件夹。
+新素材会按歌手和作品名称保存在 Master 中，并附带 ID 以区分同名内容。各音质文件夹中会创建指向这些文件的链接；已有文件保留在原处。相对路径以当前工作目录为基准。 启用 `--save-m3u8-playlist` 后，每个输出文件夹的播放列表会分别保存在 Master 中，并链接回对应文件夹。播放列表中的歌曲路径相对于对应的输出文件夹。
 
 使用 `amdl --refresh <URL>` 选择要刷新的内容。使用方向键和空格选择音频、歌词、封面、动态素材、专辑信息和/或歌手信息，然后按 Enter。仅刷新所选类别；音乐视频和电台流不包含在内。
 
+刷新也可与搜索一起使用，例如 `amdl --refresh --search album "专辑名称"`。先选择要刷新的内容，再选择搜索结果和音质文件夹。
+
 设置 `paths.versioning: true` 后，下载文件夹已存在的专辑时会创建带时间戳的文件夹。重试使用同一文件夹；单曲、仅歌词和 `--refresh` 仍使用原文件夹。
+
+可选配置 `general.metadata-storefront` 和 `general.metadata-language` 可分别指定专辑和歌手信息的地区和语言；留空时使用 `general.storefront` 和 `general.language`。如果所选地区没有该作品，或者没有专辑简介或歌手简介，会提示并尝试使用标准地区和语言。修改后可使用 `--refresh` 并选择对应的信息来更新已有文件。
 
 ## 升级
 

@@ -24,5 +24,17 @@ func (c *Client) Webplayback(adamID string) (string, error) {
 
 // GetWebplayback queries wrapper-lite's /webplayback endpoint using baseURL.
 func GetWebplayback(baseURL, adamID string) (string, error) {
+	if hiroEnabled() {
+		var response struct {
+			PlaylistURL string `json:"playlist_url"`
+		}
+		if err := hiroRequest("webplayback", adamID, &response); err != nil {
+			return "", err
+		}
+		if response.PlaylistURL == "" {
+			return "", errors.New("Unavailable")
+		}
+		return response.PlaylistURL, nil
+	}
 	return New(baseURL).Webplayback(adamID)
 }

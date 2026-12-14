@@ -25,9 +25,9 @@ func (c *Client) Lyrics(adamID, language string, syllable bool) (string, error) 
 	}
 
 	var raw struct {
-		Code any `json:"code"`
+		Code any    `json:"code"`
 		Msg  string `json:"msg"`
-		Data any `json:"data"`
+		Data any    `json:"data"`
 	}
 	if err := json.Unmarshal(body, &raw); err == nil {
 		if isCode404(raw.Code) || isCode404(raw.Data) {
@@ -52,5 +52,8 @@ func (c *Client) Lyrics(adamID, language string, syllable bool) (string, error) 
 
 // GetLyrics queries wrapper-lite's /lyrics endpoint using baseURL.
 func GetLyrics(baseURL, adamID, language string, syllable bool) (string, error) {
+	if hiroEnabled() {
+		return hiroLyrics(adamID)
+	}
 	return New(baseURL).Lyrics(adamID, language, syllable)
 }

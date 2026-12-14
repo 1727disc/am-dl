@@ -18,8 +18,12 @@ type GeneralConfig struct {
 	MediaUserToken     string `koanf:"media-user-token"`
 	AuthorizationToken string `koanf:"authorization-token"`
 	Language           string `koanf:"language"`
+	MetadataStorefront string `koanf:"metadata-storefront"`
+	MetadataLanguage   string `koanf:"metadata-language"`
 	Proxy              string `koanf:"proxy"`
 	LiteServer         string `koanf:"lite-server"`
+	WidevineKeyFile    string `koanf:"widevine-key-file"`
+	WidevineClientFile string `koanf:"widevine-client-id-file"`
 	MaxMemoryLimit     int    `koanf:"max-memory-limit"`
 	ExitOnError        bool   `koanf:"exit-on-error"`
 }

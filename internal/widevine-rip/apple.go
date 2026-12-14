@@ -150,13 +150,23 @@ func pickStationVariant(variants []*m3u8.Variant) string {
 // adamID to an Apple Widevine license endpoint (AppleLicenseURL when
 // licenseURL is empty).
 func AppleLicenseExchange(creds Credentials, licenseURL string, adamID string, keyURI string) key.ExchangeFunc {
+	return appleLicenseExchange(creds, licenseURL, adamID, keyURI, widevineKeySystem)
+}
+
+// ApplePlayReadyLicenseExchange uses the same authenticated transport for a
+// PlayReady challenge. The caller supplies the challenge and license URI.
+func ApplePlayReadyLicenseExchange(creds Credentials, licenseURL, adamID, keyURI string) key.ExchangeFunc {
+	return appleLicenseExchange(creds, licenseURL, adamID, keyURI, "com.microsoft.playready")
+}
+
+func appleLicenseExchange(creds Credentials, licenseURL string, adamID string, keyURI string, keySystem string) key.ExchangeFunc {
 	if licenseURL == "" {
 		licenseURL = AppleLicenseURL
 	}
 	return func(ctx context.Context, challenge []byte) ([]byte, error) {
 		request := map[string]any{
 			"challenge":      base64.StdEncoding.EncodeToString(challenge),
-			"key-system":     widevineKeySystem,
+			"key-system":     keySystem,
 			"uri":            keyURI,
 			"adamId":         adamID,
 			"isLibrary":      false,
@@ -190,11 +200,17 @@ func postJSON(ctx context.Context, url string, headers map[string]string, payloa
 	for name, value := range headers {
 		req.Header.Set(name, value)
 	}
-	resp, err := download.Client.Do(req)
+	client := *download.Client
+	// The media user token is a custom header; do not forward it on redirects.
+	client.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	resp, err := client.Do(req)
 	if err != nil {
 		return err
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("request returned %s", resp.Status)
+	}
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
 		return err

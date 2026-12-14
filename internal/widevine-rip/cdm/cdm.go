@@ -61,7 +61,7 @@ func NewCDM(device *Device, pssh []byte) (*CDM, error) {
 	}, nil
 }
 
-// NewDefaultCDM creates a license session using the built-in device.
+// NewDefaultCDM creates a license session using the configured device.
 func NewDefaultCDM(pssh []byte) (*CDM, error) {
 	device, err := DefaultDevice()
 	if err != nil {

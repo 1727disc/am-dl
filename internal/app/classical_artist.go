@@ -95,14 +95,21 @@ func (r *Runner) saveClassicalArtistBiography(storefront, id, name string) error
 	if root == "" {
 		root = "AM-Classical"
 	}
-	dir := filepath.Join(root, "Artists", assetFolderName(r.LimitString(name), id), "artist-extra")
-	if err := os.MkdirAll(dir, 0755); err != nil {
+	artistDir := filepath.Join(root, "Artists", assetFolderName(r.LimitString(name), id))
+	masterDir := filepath.Join(r.Config.Paths.Master, "Classical", "Artists", assetFolderName(r.LimitString(name), id))
+	if err := r.registerSharedAssetDir(artistDir, masterDir); err != nil {
 		return err
 	}
-	path := filepath.Join(dir, "biography.txt")
 	content := []byte(strings.Join(lines, "\n") + "\n")
-	if r.wantsRefresh("Artist information") {
-		return writeChangedAsset(path, content)
-	}
-	return writeFileIfAbsent(path, content)
+	return r.withSharedAssets(artistDir, "artist-extra", func(dir string) error {
+		extra := filepath.Join(dir, "artist-extra")
+		if err := os.MkdirAll(extra, 0755); err != nil {
+			return err
+		}
+		path := filepath.Join(extra, "biography.txt")
+		if r.wantsRefresh("Artist information") {
+			return writeChangedAsset(path, content)
+		}
+		return writeFileIfAbsent(path, content)
+	})
 }

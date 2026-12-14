@@ -6,6 +6,26 @@
 
 This command-line tool downloads albums, songs, playlists, stations and music videos from Apple Music, preserves or embeds metadata and lyrics, and supports ALAC, AAC and Dolby Atmos. Use it only with content you are entitled to access and in accordance with Apple's terms and applicable law.
 
+## Hiro branch
+
+This branch includes an experimental [Hiro integration](internal/hiro_bridge/README.md).
+From a source checkout, it can use an interactive Hiro login instead of a
+running wrapper for the supported audio and video paths. It caches account
+state locally; never commit or share that state or device credentials.
+
+```bash
+python3 -m venv internal/hiro_bridge/.venv
+internal/hiro_bridge/.venv/bin/python -m pip install -r internal/hiro_bridge/requirements.lock
+go run . --hiro-setup
+go run . "https://music.apple.com/us/song/example/123456789"
+```
+
+Follow the [bridge setup guide](internal/hiro_bridge/README.md) for music-video
+device configuration, platform details, and current limitations. The Hiro
+integration requires the source checkout, Python environment, and bundled assets;
+the existing binary-release and Docker instructions below describe the
+wrapper-based setup and have not been adapted for the Hiro bridge.
+
 ## Contents
 
 - [Features](#features)
@@ -49,7 +69,7 @@ Stations require a valid `media-user-token` from an active subscription.
 
 Install and prepare these before running the downloader:
 
-1. **wrapper-lite**: [github.com/1727disc/wrapper/tree/development](https://github.com/1727disc/wrapper/tree/development). Required backend decryption service. Start it before using this downloader and set its HTTP endpoint in `lite-server`, for example `http://127.0.0.1:12340`.
+1. **Playback backend**: Set up the [Hiro bridge](internal/hiro_bridge/README.md), or use [wrapper-lite](https://github.com/1727disc/wrapper/tree/development) and configure its `lite-server` endpoint.
 2. **ffmpeg** (Optional): Required only for post-download conversion, animated artwork, or `ffmpeg`-dependent features. See [ffmpeg.org](https://ffmpeg.org/).
 
 3. **Go 1.23.1 or newer**: [go.dev/dl](https://go.dev/dl/) (required when building from source).
@@ -285,10 +305,8 @@ Surround downloads use `paths.surround` with subfolders for `Dolby Atmos`, `Dolb
 
 ## Usage
 
-Before running any command, make sure:
-
-1. wrapper-lite is running.
-2. `config.yaml` exists and has the correct `lite-server` value.
+Before downloading, set up the Hiro bridge or start wrapper-lite and configure
+`lite-server`. See [Hiro branch](#hiro-branch) for the source-checkout setup.
 
 ### Album
 
@@ -331,12 +349,24 @@ Enter track numbers separated by spaces.
 
 ### Interactive search
 
+Use `--get-url` to print an Apple Music link without downloading. Add `full`
+to include the tracks of an album or playlist, or an artist's releases grouped
+by Apple's available categories. An album link with `?i=` prints only that song.
+
+```bash
+./amdl --get-url "https://music.apple.com/us/album/example/123456789"
+./amdl --get-url full "https://music.apple.com/us/artist/example/123456789"
+./amdl --get-url full --search album "album name"
+./amdl --get-url full --search playlist "playlist name"
+```
+
 ```bash
 ./amdl --search "never gonna give you up"
 ./amdl --search album "never gonna give you up"
 ./amdl --search song "you move me"
 ./amdl --search artist "taylor swift"
 ./amdl --search video "you move me"
+./amdl --search playlist "Taylor Swift Essentials"
 ./amdl --search label "SM Entertainment"
 ./amdl --search library
 ./amdl --search library recent
@@ -370,7 +400,7 @@ metadata:
 Albums remain in their normal artist folders. Label extras save `image.png`, `banner.png`, and `about.txt` under `<quality>/Label/<label> [ID]`, or under the artist’s `label-extra/<label> [ID]` when label folders are disabled. With symlinking enabled, label files are stored once in Master and linked into the selected location.
 
 
-Without a type, search shows Apple's top song, album, artist, and music video results together. Specify a type to browse more results of that kind.
+Without a type, search shows supported top results together. Scroll down to browse paged results by type, or specify a type in the command.
 
 ### Dolby Atmos
 
@@ -427,18 +457,38 @@ Configure lyrics settings under `metadata.lyrics` in `config.yaml`:
 ```yaml
 metadata:
   lyrics:
-    save-file: false                      # Save .lrc or .ttml file to disk
+    save-file: false                      # Save lyrics file to disk
     embed: true                           # Embed lyrics directly into audio container tags
     type: "lyrics"                        # Lyrics type: "lyrics" (standard line-by-line) "syllable-lyrics" (word-by-word), or "plain" (untimed)
-    format: "lrc"                         # Lyrics file format: "lrc" or "ttml"
+    format: "lrc"                         # Lyrics file format: "lrc", "ttml", or untimed "txt"
     extra: ""                             # Additional options: "" (default), "translation", or "pronunciation"
 ```
 
 > **Tips**:
 > - Set `general.language` in `config.yaml` (e.g. `"en-US"`, `"zh-Hans-CN"`, `"ja"`) to control the target language for translated lyrics.
 > - `extra`: set to `"translation"` for translated lyrics or `"pronunciation"` for phonetic/romanized lyrics (when provided by Apple Music).
+> - `format: "txt"` saves untimed lines in a `.txt` file and joins embedded lines with ` / `.
 
 ## Artist and release asset downloads
+
+To fetch saved album and artist information from a different storefront or language while
+keeping the normal search, playback, and lyrics settings, set these optional
+overrides (an empty value uses `general.storefront` or `general.language`):
+
+```yaml
+general:
+  metadata-storefront: "jp"
+  metadata-language: "ja-JP"
+```
+
+Album information lists available audio traits reported by Apple before the
+editorial descriptions. Use `--refresh` and select Album information to
+replace an existing information file with metadata from the new settings.
+If the release is unavailable in the selected metadata storefront, the downloader
+falls back to the standard storefront and language.
+If the requested settings return no album description or artist biography,
+the downloader reports the fallback and uses the standard settings for that text
+when available. Artwork continues to use the item's normal storefront.
 
 `save-artist-extras` saves an artist's logo, color, and about section. `save-release-extras` saves album and playlist information, descriptions, and track lists in `release-extra/release-info.txt`, and embeds available song credits. Animated preview frames are saved when both `save-release-animated` and `save-release-extras` are enabled, or when both `save-artist-animated` and `save-artist-extras` are enabled. Set `metadata.extras.orientation-motion-previews` to `false` to skip the square and tall release preview frames while keeping wide and video preview frames. Artist previews are unaffected.
 
@@ -455,7 +505,7 @@ metadata:
     save-artist-animated: true
 ```
 
-Symbolic linking and album versioning are experimental and disabled by default. To share artwork, TTML lyrics, and artist and release information between codec folders, enable symbolic links and choose a Master folder:
+Symbolic linking and album versioning are experimental and disabled by default. To share artwork, lyrics, and artist and release information between codec folders, enable symbolic links and choose a Master folder:
 
 ```yaml
 paths:
@@ -463,9 +513,18 @@ paths:
   master: "AM-Master"
 ```
 
-New assets are saved under artist and release names in Master, with IDs to distinguish matching names. The codec folders contain links to those files. Existing files are left in place; LRC lyrics remain in the codec folder. Relative paths are resolved from the working directory. With `--save-m3u8-playlist`, separate playlists are stored in Master and linked into each output folder; their track paths are relative to that folder.
+New assets are saved under artist and release names in Master, with IDs to distinguish matching names. The codec folders contain links to those files. Existing files are left in place. Relative paths are resolved from the working directory. With `--save-m3u8-playlist`, separate playlists are stored in Master and linked into each output folder; their track paths are relative to that folder.
 
 Use `amdl --refresh <URL>` to choose which content to refresh. Use the arrow keys and space bar to select Audio, Lyrics, Covers, Motion Artwork, Album information, and/or Artist information, then press Enter. Only the selected categories are refreshed. Music videos and station streams are not refreshed by this option.
+
+Refresh also works with search. Select what to refresh, choose a search result,
+and select its quality folder when prompted:
+
+```bash
+amdl --refresh --search album "album name"
+amdl --refresh --search song "song name"
+amdl --refresh --search playlist "playlist name"
+```
 
 To keep a separate copy when downloading an album whose folder already exists, set `paths.versioning: true`. Duplicate album folders receive a timestamp. Retries use the same folder; song-only, lyrics-only, and `--refresh` runs continue using the original folder.
 

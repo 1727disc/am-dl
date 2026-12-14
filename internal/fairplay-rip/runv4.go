@@ -63,6 +63,7 @@ type decryptJob struct {
 	Seq       int              // fragment sequence number, used for ordering
 	Frag      *mp4.Fragment    // original fragment
 	Tmpl      *temari.Template // key template
+	Hiro      *hiroMaterial
 	RawOffset int64
 }
 
@@ -72,10 +73,20 @@ type decryptResult struct {
 	RawOffset int64
 }
 
+func allowInlineKey(segments []*m3u8.MediaSegment) bool {
+	uris := make(map[string]struct{})
+	for _, segment := range segments {
+		if segment != nil && segment.Key != nil && segment.Key.URI != "" {
+			uris[segment.Key.URI] = struct{}{}
+		}
+	}
+	return len(uris) == 1
+}
+
 // Run streams fragmented MP4 and decrypts on the fly: HTTP body is fed directly
 // through a fragment-reader -> decrypt-workers -> in-order-writer pipeline.
 func Run(adamId string, playlistUrl string, outfile string, Config config.ConfigSet) error {
-	if Config.General.LiteServer == "" {
+	if Config.General.LiteServer == "" && os.Getenv("AMDL_HIRO_STATE") == "" {
 		return errors.New("lite-server is not configured in config.yaml")
 	}
 	header := make(http.Header)
@@ -256,7 +267,7 @@ func downloadAndDecryptFile(liteServer string, in io.Reader, outfile string,
 					if !ok {
 						return nil
 					}
-					if err := DecryptFragment(job.Frag, tracks, job.Tmpl); err != nil {
+					if err := decryptFragmentWithHiro(job.Frag, tracks, job.Tmpl, job.Hiro); err != nil {
 						return fmt.Errorf("decryptFragment seq %d: %w", job.Seq, err)
 					}
 					select {
@@ -283,8 +294,11 @@ func downloadAndDecryptFile(liteServer string, in io.Reader, outfile string,
 		defer close(jobs)
 		seq := 0
 		var tmpl *temari.Template
+		var material *hiroMaterial
 		var tmplURI string
 		tmplCache := map[string]*temari.Template{}
+		hiroCache := map[string]*hiroMaterial{}
+		useInlineKey := allowInlineKey(playlistSegments)
 
 		for i := 0; ; i++ {
 			if ctx.Err() != nil {
@@ -311,18 +325,31 @@ func downloadAndDecryptFile(liteServer string, in io.Reader, outfile string,
 			// so follow every EXT-X-KEY change and reuse templates already fetched.
 			key := segment.Key
 			if key != nil && key.URI != tmplURI {
-				if cached, ok := tmplCache[key.URI]; ok {
-					tmpl = cached
+				if os.Getenv("AMDL_HIRO_STATE") != "" && key.URI != wrapper.PrefetchKey {
+					material = hiroCache[key.URI]
+					if material == nil {
+						material, err = hiroKey(adamId, key.URI, useInlineKey)
+						if err != nil {
+							return err
+						}
+						hiroCache[key.URI] = material
+					}
+					tmpl = nil
 				} else {
-					if key.URI == wrapper.PrefetchKey {
-						tmpl, err = fetchTemplate(liteServer, "0", key.URI)
+					material = nil
+					if cached, ok := tmplCache[key.URI]; ok {
+						tmpl = cached
 					} else {
-						tmpl, err = fetchTemplate(liteServer, adamId, key.URI)
+						if key.URI == wrapper.PrefetchKey {
+							tmpl, err = fetchTemplate(liteServer, "0", key.URI)
+						} else {
+							tmpl, err = fetchTemplate(liteServer, adamId, key.URI)
+						}
+						if err != nil {
+							return err
+						}
+						tmplCache[key.URI] = tmpl
 					}
-					if err != nil {
-						return err
-					}
-					tmplCache[key.URI] = tmpl
 				}
 				tmplURI = key.URI
 			}
@@ -331,6 +358,7 @@ func downloadAndDecryptFile(liteServer string, in io.Reader, outfile string,
 				Seq:       seq,
 				Frag:      frag,
 				Tmpl:      tmpl,
+				Hiro:      material,
 				RawOffset: int64(rawoffset),
 			}
 
@@ -580,6 +608,10 @@ func cbcsDecryptSamples(samples []mp4.FullSample, tmpl *temari.Template,
 }
 
 func DecryptFragment(frag *mp4.Fragment, tracks map[uint32]mp4.DecryptTrackInfo, tmpl *temari.Template) error {
+	return decryptFragmentWithHiro(frag, tracks, tmpl, nil)
+}
+
+func decryptFragmentWithHiro(frag *mp4.Fragment, tracks map[uint32]mp4.DecryptTrackInfo, tmpl *temari.Template, material *hiroMaterial) error {
 	moof := frag.Moof
 	var bytesRemoved uint64 = 0
 
@@ -620,7 +652,33 @@ func DecryptFragment(frag *mp4.Fragment, tracks map[uint32]mp4.DecryptTrackInfo,
 			return err
 		}
 
-		err = cbcsDecryptSamples(samples, tmpl, ti.Sinf.Schi.Tenc, senc)
+		if material == nil {
+			if tmpl == nil {
+				return errors.New("no decryption key for fragment")
+			}
+			err = cbcsDecryptSamples(samples, tmpl, ti.Sinf.Schi.Tenc, senc)
+		} else {
+			for i := range samples {
+				var patterns []mp4.SubSamplePattern
+				if len(senc.SubSamples) != 0 {
+					if i >= len(senc.SubSamples) {
+						return errors.New("missing sample encryption information")
+					}
+					patterns = senc.SubSamples[i]
+				}
+				iv := material.IV
+				if len(senc.IVs) != 0 {
+					if i >= len(senc.IVs) || len(senc.IVs[i]) != 16 {
+						return errors.New("invalid sample IV")
+					}
+					iv = senc.IVs[i]
+				}
+				err = mp4.DecryptSampleCbcs(samples[i].Data, material.Key, iv, patterns, ti.Sinf.Schi.Tenc)
+				if err != nil {
+					break
+				}
+			}
+		}
 		if err != nil {
 			return err
 		}

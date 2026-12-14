@@ -153,7 +153,29 @@ func (r *Runner) downloadMVTrack(ctx context.Context, adamID, playlistURL string
 		stream widevinerip.Stream
 		err    error
 	)
-	if usePlayReady {
+	if os.Getenv("AMDL_HIRO_STATE") != "" {
+		mediaToken := r.Config.General.MediaUserToken
+		if mediaToken == "" || mediaToken == "your-media-user-token" {
+			credentials, tokenErr := wrapper.HiroTokens()
+			if tokenErr != nil {
+				return fmt.Errorf("Hiro video credentials: %w", tokenErr)
+			}
+			mediaToken = credentials.MediaUserToken
+		}
+		webToken, tokenErr := ampapi.GetToken()
+		if tokenErr != nil {
+			return fmt.Errorf("web playback token: %w", tokenErr)
+		}
+		if webToken == "" {
+			return errors.New("web playback token is unavailable")
+		}
+		creds := widevinerip.Credentials{AuthToken: webToken, MediaUserToken: mediaToken}
+		if usePlayReady {
+			stream, err = playreadyrip.FetchStreamDirect(ctx, adamID, playlistURL, creds)
+		} else {
+			stream, err = widevinerip.FetchStationStream(ctx, adamID, playlistURL, creds, "")
+		}
+	} else if usePlayReady {
 		stream, err = playreadyrip.FetchStream(ctx, adamID, playlistURL, r.Config.General.LiteServer)
 	} else {
 		stream, err = runv5.FetchStream(ctx, adamID, playlistURL, r.Config.General.LiteServer)

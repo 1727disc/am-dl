@@ -458,3 +458,23 @@ func TestPlainLyricsFormats(t *testing.T) {
 		t.Fatalf("untimed conversion = %q, %v", text, err)
 	}
 }
+
+func TestTextLyricsAndEmbedding(t *testing.T) {
+	const input = `<tt xmlns="http://www.w3.org/ns/ttml" xmlns:itunes="http://music.apple.com/lyric-ttml-internal" itunes:timing="Line"><body><div><p begin="1s">First line (hello)</p><p begin="2s">Second line</p></div></body></tt>`
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(map[string]any{"code": 0, "data": map[string]any{"lyrics": input}})
+	}))
+	defer server.Close()
+	for _, kind := range []string{"plain", "lyrics"} {
+		text, err := Get("123", kind, "en-US", "txt", server.URL, "")
+		if err != nil || text != "First line (hello)\nSecond line" {
+			t.Fatalf("%s TXT = %q, %v", kind, text, err)
+		}
+		if got := ForEmbedding(text, "txt"); got != "First line (hello) / Second line" {
+			t.Fatalf("embedded TXT = %q", got)
+		}
+	}
+	if got := ForEmbedding("[00:01.00]Line\n[00:02.00]Next", "lrc"); got != "[00:01.00]Line\n[00:02.00]Next" {
+		t.Fatalf("LRC embedding changed: %q", got)
+	}
+}

@@ -454,3 +454,22 @@ func TestCustomConfigMissingDoesNotAutoCreate(t *testing.T) {
 		t.Errorf("Custom config file %s should not have been created", customFile)
 	}
 }
+
+func TestAlbumMetadataOverridesConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	content := "general:\n  storefront: us\n  language: en-US\n  metadata-storefront: JP\n  metadata-language: ja-JP\n"
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(LoadOptions{ConfigFile: path, DisableMissingWarnings: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.General.Storefront != "us" || cfg.General.Language != "en-US" || cfg.General.MetadataStorefront != "jp" || cfg.General.MetadataLanguage != "ja-JP" {
+		t.Fatalf("unexpected metadata settings: %+v", cfg.General)
+	}
+	cfg.General.MetadataStorefront = "invalid"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("expected invalid metadata storefront to be rejected")
+	}
+}
