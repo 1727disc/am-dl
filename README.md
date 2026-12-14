@@ -9,7 +9,7 @@ This command-line tool downloads albums, songs, playlists, stations and music vi
 ## Hiro branch
 
 This branch includes an experimental integration of [Hiro](https://github.com/SyngUp/Hiro).
-From a source checkout, it can use an interactive Hiro login instead of a
+From a source checkout or Hiro release bundle, it can use an interactive Hiro login instead of a
 running wrapper for the supported audio and video paths. It caches account
 state locally; never commit or share that state or device credentials.
 
@@ -21,10 +21,32 @@ go run . "https://music.apple.com/us/song/example/123456789"
 ```
 
 Follow the [bridge setup guide](internal/hiro_bridge/README.md) for music-video
-device configuration, platform details, and current limitations. The Hiro
-integration requires the source checkout, Python environment, and bundled assets;
-the existing binary-release and Docker instructions below describe the
-wrapper-based setup and have not been adapted for the Hiro bridge.
+device configuration, platform details, and current limitations. Hiro releases
+include precompiled Go binaries and a ZIP bundle per platform containing the
+binary and bridge source. The bundle still requires Python 3.10+ and its
+dependencies. The Docker instructions below describe the wrapper-based setup.
+
+### Hiro precompiled release
+
+Download the ZIP for your platform from the [releases page](https://github.com/1727disc/am-dl/releases).
+For Intel Macs, choose `amdl_hiro_v0.1.4h_darwin_amd64.zip`. Extract it in a
+user-writable folder, then run:
+
+```bash
+cd /path/to/extracted-bundle
+python3 -m venv internal/hiro_bridge/.venv
+internal/hiro_bridge/.venv/bin/python -m pip install -r internal/hiro_bridge/requirements.lock
+./amdl --hiro-setup
+./amdl "https://music.apple.com/us/song/example/123456789"
+```
+
+Windows users can use `py -3 -m venv internal\hiro_bridge\.venv`, then run
+`internal\hiro_bridge\.venv\Scripts\python.exe -m pip install -r internal\hiro_bridge\requirements.lock`
+and `amdl.exe --hiro-setup`. Installing Python dependencies requires network
+access and Git. The standalone executable without the companion bridge files is
+the wrapper-based path. Hiro bundles do not include local login state or device
+credentials. Automatic in-app updates are disabled for Hiro releases; download
+a newer Hiro bundle to update.
 
 ## Contents
 
@@ -76,7 +98,7 @@ Install and prepare these before running the downloader:
 
 ## Quick Start
 
-> Precompiled downloads become available after the first successful release of this fork. To build from source, see [For Developers](#for-developers).
+> For Hiro mode, download a platform ZIP as described in [Hiro precompiled release](#hiro-precompiled-release). To build from source, see [For Developers](#for-developers).
 
 Download the precompiled binary for your operating system and architecture from the [latest GitHub Releases](https://github.com/1727disc/am-dl/releases/latest):
 

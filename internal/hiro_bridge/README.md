@@ -17,11 +17,17 @@ internal/hiro_bridge/.venv/bin/pip install 'cryptography>=41' 'httpx[http2]>=0.2
 environment. See `DEPENDENCIES.md` for the dependency inventory and remaining
 integration work.
 
-Set up the device and log in interactively once, from the downloader directory:
+Set up the device and log in interactively once, from the downloader directory
+(source checkout):
 
 ```sh
 go run . --hiro-setup
 ```
+
+In a precompiled Hiro bundle, use `./amdl --hiro-setup` instead (on Windows,
+`amdl.exe --hiro-setup`). Keep the `internal/hiro_bridge` directory next to the
+executable and install the Python environment as above. A system Python 3.10+
+and the Python dependencies are required; the ZIP does not bundle Python.
 
 The command prompts for your email, password and, when required, a two-factor
 code. It reuses an existing device profile. Run the downloader normally from

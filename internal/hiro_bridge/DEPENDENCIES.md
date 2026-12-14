@@ -96,9 +96,10 @@ needs testing.
   proxy settings, timeouts, and process cancellation as appropriate.
 - [ ] Reduce the vendored dependency graph if the goal is to remove Hiro's
   separate downloader source, rather than merely leave it unused.
-- [ ] Package the Python environment and assets for binaries, containers, and
-  execution outside the repository or executable directory. Automatic
-  discovery currently searches those directories; overrides are needed elsewhere.
+- [ ] Verify Hiro release bundles on each supported platform. The ZIP bundles
+  include the bridge and assets but require a separately installed Python
+  environment. Container packaging and discovery outside the bundle directory
+  remain separate work.
 - [ ] Live-test the direct PlayReady music-video flow and confirm that the
   configured device meets the selected stream's requirements. A Widevine video
   has been tested by the user.

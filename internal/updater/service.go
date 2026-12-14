@@ -17,7 +17,7 @@ import (
 
 // PrintStartupUpdateNotice performs a quick, cached check and prints a subtle banner if an update exists.
 func PrintStartupUpdateNotice(proxyURL string) {
-	if version.IsDev() {
+	if version.IsDev() || version.ReleaseChannel == "hiro" {
 		return
 	}
 
@@ -31,6 +31,9 @@ func PrintStartupUpdateNotice(proxyURL string) {
 
 // CheckUpdateOnly fetches and displays the latest version status without downloading.
 func CheckUpdateOnly(proxyURL string) error {
+	if version.ReleaseChannel == "hiro" {
+		return fmt.Errorf("automatic updates are unavailable for Hiro releases; check https://github.com/%s/%s/releases for a Hiro bundle", RepoOwner, RepoName)
+	}
 	fmt.Printf("Current version: %s\n", version.Info())
 	fmt.Printf("Checking for updates from https://github.com/%s/%s...\n", RepoOwner, RepoName)
 
@@ -59,6 +62,9 @@ func CheckUpdateOnly(proxyURL string) error {
 // ExecuteSelfUpdate coordinates the complete update flow: check -> download -> verify -> swap -> migrate config.
 // force reinstalls the latest release even when already up to date.
 func ExecuteSelfUpdate(configFile, proxyURL string, autoYes, force bool) error {
+	if version.ReleaseChannel == "hiro" {
+		return fmt.Errorf("automatic updates are unavailable for Hiro releases; install an updated Hiro bundle from https://github.com/%s/%s/releases", RepoOwner, RepoName)
+	}
 	fmt.Println("==================================================================")
 	fmt.Println("               AMDL Self-Update Assistant                         ")
 	fmt.Println("==================================================================")

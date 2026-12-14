@@ -1,11 +1,10 @@
 name: Release
 
-# Releases are driven by the VERSION file: whenever development is pushed and the tag
-# v<VERSION> does not exist yet, binaries are built and a release is published.
-# Bumping VERSION in a commit (or merged PR) is all it takes to cut a release.
+# Releases are driven by VERSION. Hiro builds are published as prereleases so
+# they cannot replace the default branch's latest stable release.
 on:
   push:
-    branches: [ "development" ]
+    branches: [ "development", "hiro" ]
   workflow_dispatch:
 
 permissions:
@@ -17,7 +16,7 @@ concurrency:
 
 jobs:
   check:
-    if: github.ref == 'refs/heads/development'
+    if: github.ref == 'refs/heads/development' || github.ref == 'refs/heads/hiro'
     name: Check VERSION
     runs-on: ubuntu-latest
     outputs:
@@ -32,7 +31,12 @@ jobs:
         id: version
         run: |
           VERSION=$(tr -d '[:space:]' < VERSION)
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+          if [[ "$GITHUB_REF_NAME" == "hiro" ]]; then
+            if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+h$ ]]; then
+              echo "::error file=VERSION::Hiro versions must look like 0.1.4h"
+              exit 1
+            fi
+          elif ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
             echo "::error file=VERSION::'$VERSION' is not a valid semantic version (expected e.g. 0.1.0)"
             exit 1
           fi
@@ -45,7 +49,7 @@ jobs:
             echo "Tag ${TAG} not found; releasing."
             echo "release=true" >> "$GITHUB_OUTPUT"
           fi
-          if [[ "$VERSION" == *-* ]]; then
+          if [[ "$GITHUB_REF_NAME" == "hiro" || "$VERSION" == *-* ]]; then
             echo "prerelease=true" >> "$GITHUB_OUTPUT"
           else
             echo "prerelease=false" >> "$GITHUB_OUTPUT"
@@ -104,26 +108,51 @@ jobs:
           RELEASE_TAG: ${{ needs.check.outputs.tag }}
           REPO_OWNER: ${{ github.repository_owner }}
           REPO_NAME: ${{ github.event.repository.name }}
+          BRANCH_NAME: ${{ github.ref_name }}
         run: |
           if [ -n "${{ matrix.cc }}" ]; then
             export CC="${ANDROID_NDK_LATEST_HOME}/toolchains/llvm/prebuilt/linux-x86_64/bin/${{ matrix.cc }}"
           fi
           BUILD_DATE=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           OUTPUT_NAME="${{ matrix.target }}"
+          RELEASE_CHANNEL=""
+          if [ "$BRANCH_NAME" = "hiro" ]; then RELEASE_CHANNEL="hiro"; fi
           go build -trimpath -ldflags="-s -w \
             -X 'amdl/internal/version.Version=${RELEASE_TAG}' \
             -X 'amdl/internal/version.Commit=${{ github.sha }}' \
             -X 'amdl/internal/version.BuildDate=${BUILD_DATE}' \
+            -X 'amdl/internal/version.ReleaseChannel=${RELEASE_CHANNEL}' \
             -X 'amdl/internal/updater.RepoOwner=${REPO_OWNER}' \
             -X 'amdl/internal/updater.RepoName=${REPO_NAME}'" \
             -o "${OUTPUT_NAME}" .
           echo "BUILT_FILE=${OUTPUT_NAME}" >> $GITHUB_ENV
 
+      - name: Package Hiro bridge
+        if: github.ref == 'refs/heads/hiro'
+        env:
+          RELEASE_TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          BUNDLE="amdl_hiro_${RELEASE_TAG}_${{ matrix.goos }}_${{ matrix.goarch }}.zip"
+          mkdir -p bundle/internal/hiro_bridge
+          if [ "${{ matrix.goos }}" = "windows" ]; then BIN_NAME=amdl.exe; else BIN_NAME=amdl; fi
+          cp "${BUILT_FILE}" "bundle/${BIN_NAME}"
+          cp LICENSE README.md config.yaml.example bundle/
+          cp -R internal/hiro_bridge/bridge.py internal/hiro_bridge/vendor internal/hiro_bridge/requirements.lock internal/hiro_bridge/README.md internal/hiro_bridge/DEPENDENCIES.md internal/hiro_bridge/LICENSE.hiro bundle/internal/hiro_bridge/
+          (cd bundle && zip -qr "${GITHUB_WORKSPACE}/${BUNDLE}" .)
+          unzip -tqq "${BUNDLE}"
+          if unzip -Z -1 "${BUNDLE}" | grep -Eq '(^|/)(state|\.venv)/'; then
+            echo "::error::Hiro bundle contains local state or a virtual environment"
+            exit 1
+          fi
+          echo "BUNDLE_FILE=${BUNDLE}" >> "$GITHUB_ENV"
+
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: ${{ env.BUILT_FILE }}
-          path: ${{ env.BUILT_FILE }}
+          path: |
+            ${{ env.BUILT_FILE }}
+            ${{ env.BUNDLE_FILE }}
 
   publish:
     name: Publish Release
@@ -159,6 +188,7 @@ jobs:
 
   docker:
     name: Docker Image
+    if: github.ref == 'refs/heads/development'
     needs: [ check, publish ]
     permissions:
       contents: read

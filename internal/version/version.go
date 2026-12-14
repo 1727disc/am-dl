@@ -14,6 +14,9 @@ var (
 	Commit = "none"
 	// BuildDate is the build timestamp (injected at build time via -ldflags).
 	BuildDate = "unknown"
+	// ReleaseChannel identifies builds that must not self-update from the
+	// repository's general latest-release endpoint.
+	ReleaseChannel = ""
 )
 
 // Info returns formatted version information.
@@ -29,9 +32,11 @@ func IsDev() bool {
 
 // Compare compares two semantic version strings (e.g. "v1.2.3" vs "v1.3.0").
 // Returns:
-//   -1 if v1 < v2
-//    0 if v1 == v2
-//    1 if v1 > v2
+//
+//	-1 if v1 < v2
+//	 0 if v1 == v2
+//	 1 if v1 > v2
+//
 // If either version is invalid or "dev", standard comparison handles it gracefully.
 func Compare(v1, v2 string) int {
 	v1 = strings.TrimPrefix(strings.TrimSpace(v1), "v")
